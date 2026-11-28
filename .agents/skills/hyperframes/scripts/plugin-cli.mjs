@@ -24,6 +24,8 @@ const manifests = [
 // Desktop's release checks read this line from the published package, so it stays a string literal.
 const CLI_FLOOR = "0.9.80";
 export const STANDALONE_CLI = `hyperframes@>=${CLI_FLOOR}`;
+// The plugin manager passes its own CLI release as `--cli-version <range>` before the command.
+const CLI_VERSION_FLAG = "--cli-version";
 
 const realOrResolved = (path) => {
   try {
@@ -123,7 +125,7 @@ export function invocation(
   } = {},
 ) {
   let release = version;
-  if (args[0] === "--cli-version") {
+  if (args[0] === CLI_VERSION_FLAG) {
     if (version) throw new Error("The plugin manager selects this plugin's CLI version.");
     release = standaloneRelease(args[1]);
     args = args.slice(2);

@@ -23,6 +23,8 @@ const MAX_SFX_MS = 15000;
 const IDEAL_SFX_MS = 4000;
 const BY_PENALTY = 2;
 const SEARCH_TIMEOUT_MS = 10000;
+// Upstream statuses that mean "come back later" rather than "no such sound" (Openverse 429).
+const RATE_LIMIT_STATUSES = new Set([429]);
 
 // Openverse text lands in markdown and JSON: one line, no control or markdown-structure characters, bounded.
 const oneLine = (text) =>
@@ -109,8 +111,8 @@ export async function searchOpenverseSfx(query, { fetchImpl = fetch } = {}) {
   } catch (error) {
     throw new OpenverseUnavailableError(`Openverse unreachable (${error.message})`);
   }
-  if (response.status === 429)
-    throw new OpenverseUnavailableError("Openverse rate limit reached (HTTP 429)");
+  if (RATE_LIMIT_STATUSES.has(response.status))
+    throw new OpenverseUnavailableError(`Openverse rate limit reached (HTTP ${response.status})`);
   if (!response.ok) throw new OpenverseUnavailableError(`Openverse HTTP ${response.status}`);
   let body;
   try {

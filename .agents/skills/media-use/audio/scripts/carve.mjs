@@ -67,6 +67,19 @@ const usage = `carve.mjs --comp <file.html> [--bed <elementId>] [--voice <elemen
   --strength  how hard to carve, 0..1 (default ${DEFAULT_STRENGTH})
   --dry-run   report what it would write, touch nothing`;
 
+// Every flag this script accepts, declared once: name → how it stores its value (or acts).
+const VALUE_FLAGS = new Map([
+  ["--comp", (value, args) => (args.comp = value)],
+  ["--bed", (value, args) => (args.bed = value)],
+  ["--voice", (value, args) => args.voices.push(value)],
+  ["--strength", (value, args) => (args.strength = Number(value))],
+]);
+const SWITCH_FLAGS = new Map([
+  ["--dry-run", (args) => (args.dryRun = true)],
+  ["-h", () => fail(usage, 0)],
+  ["--help", () => fail(usage, 0)],
+]);
+
 export function parseArgs(argv) {
   const args = { strength: DEFAULT_STRENGTH, dryRun: false, voices: [] };
   for (let i = 0; i < argv.length; i += 1) {
@@ -77,13 +90,17 @@ export function parseArgs(argv) {
       i += 1;
       return value;
     };
-    if (flag === "--comp") args.comp = next();
-    else if (flag === "--bed") args.bed = next();
-    else if (flag === "--voice") args.voices.push(next());
-    else if (flag === "--strength") args.strength = Number(next());
-    else if (flag === "--dry-run") args.dryRun = true;
-    else if (flag === "-h" || flag === "--help") fail(usage, 0);
-    else fail(`unknown flag: ${shown(flag)}\n\n${usage}`);
+    const store = VALUE_FLAGS.get(flag);
+    if (store) {
+      store(next(), args);
+      continue;
+    }
+    const act = SWITCH_FLAGS.get(flag);
+    if (act) {
+      act(args);
+      continue;
+    }
+    fail(`unknown flag: ${shown(flag)}\n\n${usage}`);
   }
   if (!args.comp) fail(`--comp is required\n\n${usage}`);
   if (!Number.isFinite(args.strength) || args.strength < 0 || args.strength > 1) {

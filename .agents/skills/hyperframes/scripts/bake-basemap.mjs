@@ -273,6 +273,8 @@ try {
     `[${NAME}] ready (${STYLE}, ${PROJECTION}); baking ${N} frames, zoom ${ZSTART}→${ZEND} hold@p=${HOLD}, ${COUNTRIES.length} border(s)`,
   );
   const t0 = Date.now();
+  const LOG_INTERVAL_MS = 5000;
+  let lastLog = t0;
   let coords = null;
   const timeouts = [];
   for (let i = 0; i < N; i++) {
@@ -290,7 +292,8 @@ try {
     replaceFile(join(framesDir, `f${String(i).padStart(4, "0")}.png`), shot);
     if (p >= HOLD && !coords && COUNTRIES.length)
       coords = await page.evaluate(() => window.__project()); // capture at first hold frame
-    if (i % 20 === 0 || i === N - 1) {
+    if (i === N - 1 || Date.now() - lastLog >= LOG_INTERVAL_MS) {
+      lastLog = Date.now();
       const per = (Date.now() - t0) / 1000 / (i + 1);
       console.log(
         `  [${NAME}] ${i + 1}/${N} · ${per.toFixed(2)} s/frame · about ${Math.ceil((per * (N - i - 1)) / 60)} min left`,
