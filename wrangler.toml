@@ -5,7 +5,7 @@ compatibility_date = "2026-11-01"
 # Public proxy for app.html: visitors never need a GitHub token.
 # Secrets (set with `npx wrangler secret put NAME`, never committed):
 #   GH_TOKEN   fine-grained PAT, this repo only, Actions: read and write
-#   PRO_CODES  comma-separated Pro codes, e.g. PRO-8492,PRO-1937,PRO-5504,PRO-7721
+#   PRO_CODES  comma-separated Pro codes — never commit the real ones
 
 [vars]
 REPO = "Jmoon028/my-hyperframes-videos"

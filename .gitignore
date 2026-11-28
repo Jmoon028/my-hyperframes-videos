@@ -10,3 +10,5 @@ assets/*.mp4
 .DS_Store
 out/*.json
 *.log
+.mlai/learned/runs/
+.pro-codes.local

@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 
 const workflow = readFileSync(".github/workflows/generate-video.yml", "utf8");
 const app = readFileSync("app.html", "utf8");
+const wrangler = readFileSync("wrangler.toml", "utf8");
 
 function stepRun(name) {
   const start = workflow.indexOf(`- name: ${name}`);
@@ -187,6 +188,14 @@ test("studio: Free vs Pro, PayPal and the code box come from the Worker", () => 
   assert.match(app, /payload\.error === "quota_exceeded"/);
   assert.ok(!app.includes("PRO-8492"), "the code list never ships in the page");
   assert.ok(!app.includes("1440x2560"), "the page speaks 1440p, not raw pixels");
+});
+
+test("studio: the Worker config never carries live Pro codes", () => {
+  assert.ok(
+    !/\bPRO-\d{4}\b/.test(wrangler),
+    "wrangler.toml is committed: Pro codes belong in the PRO_CODES secret, never in it",
+  );
+  assert.match(wrangler, /PRO_CODES\s+comma-separated Pro codes/);
 });
 
 test("studio: keeps the player, the releases gallery and the QR support", () => {
