@@ -450,13 +450,25 @@
       }
 
       .command {
-        position: relative;
         margin-top: var(--s-4);
+      }
+      .command-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--s-3);
+        margin-bottom: var(--s-2);
+      }
+      .command-label {
+        font-family: var(--font-mono);
+        font-size: var(--step--1);
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--muted);
       }
       .command pre {
         margin: 0;
         padding: var(--s-4);
-        padding-right: var(--s-8);
         overflow-x: auto;
         background: #070b16;
         border: 1px solid var(--border);
@@ -468,10 +480,8 @@
         white-space: pre;
       }
       .command .btn {
-        position: absolute;
-        top: var(--s-2);
-        right: var(--s-2);
-        min-height: 36px;
+        flex: none;
+        min-height: 44px;
         padding: 4px var(--s-3);
         font-size: var(--step--1);
       }
@@ -527,6 +537,12 @@
       dialog::backdrop {
         background: rgba(2, 4, 10, 0.78);
         backdrop-filter: blur(3px);
+      }
+      /* While a dialog is open its backdrop covers the page; drop the page
+         surface itself so nothing renders underneath it. */
+      body:has(dialog[open]) > header,
+      body:has(dialog[open]) > main {
+        visibility: hidden;
       }
       .dialog-head {
         display: flex;
@@ -727,7 +743,7 @@
         </p>
         <nav class="top-actions" aria-label="Studio">
           <button class="btn btn--ghost" type="button" data-open="releases-dialog">
-            Video history
+            Releases
           </button>
           <button class="btn" type="button" data-open="support-dialog">Support</button>
         </nav>
@@ -909,8 +925,11 @@
                 <code>Jmoon028/my-hyperframes-videos</code> with the caption attached.
               </p>
               <div class="command">
+                <div class="command-head">
+                  <span class="command-label">terminal</span>
+                  <button class="btn" type="button" id="copy-command">Copy</button>
+                </div>
                 <pre id="command-text" tabindex="0" aria-label="Build and release commands"><code id="command-code"></code></pre>
-                <button class="btn" type="button" id="copy-command">Copy</button>
               </div>
               <p class="hint" id="copy-status" role="status" aria-live="polite"></p>
             </div>
@@ -989,7 +1008,7 @@
       <div class="dialog-head">
         <div>
           <h2 id="support-title">Support the studio</h2>
-          <p id="support-sub">Scan the code with your e-wallet app. No numbers, no forms.</p>
+          <p id="support-sub">Scan the code with an e-wallet app. No numbers, no forms.</p>
         </div>
         <button class="icon-btn" type="button" data-close aria-label="Close support">
           &times;
@@ -1167,11 +1186,31 @@
 
         // ---- dialogs ----
         var openers = {};
+        var pageRegions = [
+          document.querySelector("a.skip"),
+          document.querySelector("header.wrap"),
+          document.getElementById("main")
+        ].filter(Boolean);
+
+        function setPageInert(on) {
+          pageRegions.forEach(function (region) {
+            if (on) {
+              region.setAttribute("inert", "");
+              region.setAttribute("aria-hidden", "true");
+            } else {
+              region.removeAttribute("inert");
+              region.removeAttribute("aria-hidden");
+            }
+          });
+          document.documentElement.style.overflow = on ? "hidden" : "";
+        }
+
         document.querySelectorAll("[data-open]").forEach(function (btn) {
           openers[btn.dataset.open] = btn;
         });
         document.querySelectorAll("dialog").forEach(function (dlg) {
           dlg.addEventListener("close", function () {
+            setPageInert(false);
             var opener = openers[dlg.id];
             if (opener) opener.focus();
           });
@@ -1189,6 +1228,7 @@
             if (btn.dataset.open === "releases-dialog") loadReleases();
             if (typeof dlg.showModal === "function") dlg.showModal();
             else dlg.setAttribute("open", "");
+            setPageInert(true);
             var heading = dlg.querySelector("h2");
             if (heading) {
               heading.setAttribute("tabindex", "-1");
