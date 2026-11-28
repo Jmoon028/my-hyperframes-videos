@@ -697,11 +697,13 @@
         color: var(--ink);
         box-shadow: 0 40px 120px -40px rgba(0, 0, 0, 0.9);
       }
-      /* The head stays put and only the body scrolls, so a long panel never
-         slides text under the heading. */
+      /* One scroll container for the whole panel: the heading scrolls with the
+         content, so nothing ever slides underneath it on a small screen. */
       dialog[open] {
         display: flex;
         flex-direction: column;
+        overflow-y: auto;
+        overscroll-behavior: contain;
       }
       dialog::backdrop {
         background: rgba(2, 4, 10, 0.78);
@@ -730,8 +732,9 @@
         padding: var(--s-5);
         display: grid;
         gap: var(--s-4);
-        overflow: auto;
+        overflow: visible;
         min-height: 0;
+        flex: none;
       }
       .dialog-body p {
         font-size: var(--step--1);
@@ -1786,14 +1789,23 @@
           else dlg.removeAttribute("open");
         }
 
+        function scrollDialogTop(dlg) {
+          // The dialog is the scroll container now that the whole panel scrolls,
+          // so reset it (and any legacy body scroller) on open and after a
+          // control disappears under the caret.
+          if (!dlg) return;
+          dlg.scrollTop = 0;
+          var body = dlg.querySelector(".dialog-body");
+          if (body) body.scrollTop = 0;
+        }
+
         function openSupport() {
           if (typeof supportDialog.showModal === "function") supportDialog.showModal();
           else supportDialog.setAttribute("open", "");
           setPageInert(true);
           var heading = supportDialog.querySelector(".dialog-head h2");
           if (heading) heading.focus();
-          var body = supportDialog.querySelector(".dialog-body");
-          if (body) body.scrollTop = 0;
+          scrollDialogTop(supportDialog);
         }
 
         // ---- Free vs Pro panel: comparison, PayPal, then the code box ----
@@ -1819,8 +1831,7 @@
           setPageInert(true);
           var heading = document.getElementById("pro-title");
           if (heading) heading.focus();
-          var body = proDialog.querySelector(".dialog-body");
-          if (body) body.scrollTop = 0;
+          scrollDialogTop(proDialog);
         }
 
         function revealCode() {
@@ -2055,10 +2066,9 @@
         }
 
         function resetPanelScroll() {
-          var body = proDialog.querySelector(".dialog-body");
           var heading = document.getElementById("pro-title");
           if (heading) heading.focus();
-          if (body) body.scrollTop = 0;
+          scrollDialogTop(proDialog);
         }
 
         function claimNote() {

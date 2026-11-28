@@ -258,3 +258,14 @@ test("studio: the Pro panel signs a device in and redeems a code through the Wor
   assert.match(app, /if \(res\.status === 404\) return verifyCode\(code\)/);
   assert.match(app, /api\("\/verify-pro"\)/);
 });
+
+test("studio: the Pro panel scrolls as one sheet, so no section is cut off on a phone", () => {
+  // The dialog itself is the scroll container; .dialog-body must not shrink, or
+  // the lower half of the panel (code box, Activate button) spills out of the box.
+  assert.match(app, /\.dialog-body\s*\{[^}]*flex: none;/);
+  assert.match(app, /\.dialog-body\s*\{[^}]*overflow: visible;/);
+  // Every reset scrolls the dialog, not the body that no longer scrolls.
+  assert.match(app, /function scrollDialogTop\(dlg\)[\s\S]{0,600}?dlg\.scrollTop = 0;/);
+  assert.match(app, /function openPro\([\s\S]{0,4000}?scrollDialogTop\(proDialog\);/);
+  assert.match(app, /function resetPanelScroll\([\s\S]{0,400}?scrollDialogTop\(proDialog\);/);
+});
