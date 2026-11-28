@@ -1,0 +1,147 @@
+name: Generate video
+
+# Dispatched by app.html ("Generate Video") or by hand from the Actions tab.
+# Starts an ML AI Code routine (API trigger) that works on this repository with
+# the prompt below and follows AGENTS.md: local GSAP, 30s+ vertical render,
+# out/video.mp4, out/post.txt, gh release create.
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Describe the video you want to make"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: generate-video
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    name: Start the ML AI Code agent
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check the prompt and secrets
+        env:
+          PROMPT: ${{ inputs.prompt }}
+          MLAI_API_KEY: ${{ secrets.MLAI_API_KEY }}
+          MLAI_ROUTINE_ID: ${{ secrets.MLAI_ROUTINE_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PROMPT//[[:space:]]/}" ]; then
+            echo "::error::The prompt input is empty. Describe the video you want to make."
+            exit 1
+          fi
+          if [ -z "${MLAI_API_KEY:-}" ]; then
+            echo "::error::Add the MLAI_API_KEY repository secret (Settings > Secrets and variables > Actions). Create the key in ML AI Code under Settings > API keys."
+            exit 1
+          fi
+          if [ -z "${MLAI_ROUTINE_ID:-}" ]; then
+            echo "::error::Add the MLAI_ROUTINE_ID repository secret: the id of an ML AI Code routine whose trigger is API and whose project is Jmoon028/my-hyperframes-videos."
+            exit 1
+          fi
+          case "$MLAI_API_KEY" in
+            mlai_sk_*) ;;
+            *)
+              echo "::error::MLAI_API_KEY does not look like an ML AI Code key (expected the mlai_sk_... prefix)."
+              exit 1
+              ;;
+          esac
+          echo "Prompt and secrets look valid."
+
+      - name: Start the routine
+        id: routine
+        env:
+          MLAI_API_KEY: ${{ secrets.MLAI_API_KEY }}
+          ROUTINE_ID: ${{ secrets.MLAI_ROUTINE_ID }}
+          PROMPT: ${{ inputs.prompt }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          IDEMPOTENCY_KEY: mlai-${{ github.run_id }}
+          CONTRACT: |
+            Repository: this ML AI Code project is a checkout of the GitHub repo below.
+            Follow AGENTS.md and CLAUDE.md exactly: GSAP only from assets/vendor/gsap.min.js
+            (never a CDN), every video at least 30 seconds at 1080x1920, social copy in
+            out/post.txt, render to out/video.mp4, then publish with gh release create on
+            Jmoon028/my-hyperframes-videos. Commit and push the render to main so the app
+            picks it up.
+        run: |
+          set -uo pipefail
+          body=$(jq -n \
+            --arg prompt "$PROMPT" \
+            --arg contract "$CONTRACT" \
+            --arg repo "$REPO" \
+            --arg run_url "$RUN_URL" \
+            '{input: ("Video request: " + $prompt + "\n\n" + $contract + "\nGitHub repo: " + $repo + "\nStarted by: " + $run_url)}')
+
+          code=$(curl -sS --max-time 60 \
+            -o response.json \
+            -w '%{http_code}' \
+            -X POST "https://code.ml.ai/api/routines/${ROUTINE_ID}/run" \
+            -H "Authorization: Bearer ${MLAI_API_KEY}" \
+            -H "Idempotency-Key: ${IDEMPOTENCY_KEY}" \
+            -H 'Content-Type: application/json' \
+            -H 'Accept: application/json' \
+            --data "$body") || code=000
+
+          echo "HTTP ${code}"
+          jq . response.json 2>/dev/null || cat response.json 2>/dev/null || true
+
+          case "$code" in
+            200 | 202)
+              state=$(jq -r '.status // "started"' response.json 2>/dev/null || echo started)
+              run_id=$(jq -r '.run.id // .runId // empty' response.json 2>/dev/null || true)
+              job_id=$(jq -r '.job.id // .jobId // empty' response.json 2>/dev/null || true)
+              echo "Routine state: ${state}"
+              {
+                echo "state=${state}"
+                echo "run_id=${run_id}"
+                echo "job_id=${job_id}"
+              } >> "$GITHUB_OUTPUT"
+              {
+                echo "### ML AI Code agent started"
+                echo ""
+                echo "- Routine state: \`${state}\`"
+                echo "- Routine run id: \`${run_id:-n/a}\`"
+                echo "- Job id: \`${job_id:-n/a}\`"
+                echo "- Prompt: ${PROMPT}"
+                echo ""
+                echo "The agent works on this repo on its own computer, then commits the render and opens the release."
+              } >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            401)
+              echo "::error::ML AI Code rejected the key (401). Check that MLAI_API_KEY is current and not revoked in Settings > API keys."
+              exit 1
+              ;;
+            402)
+              reason=$(jq -r '.reason // "no reason given"' response.json 2>/dev/null || echo "no reason given")
+              echo "::error::The run could not start (402): ${reason}"
+              exit 1
+              ;;
+            404)
+              echo "::error::No API routine with id ${ROUTINE_ID} on this key (404). Copy the routine's API URL from the Automations page."
+              exit 1
+              ;;
+            409)
+              echo "::error::The routine is switched off (409). Turn it on in the Automations page."
+              exit 1
+              ;;
+            429)
+              echo "::error::The routine reached its hourly or daily run limit (429). Try again later."
+              exit 1
+              ;;
+            000)
+              echo "::error::Could not reach https://code.ml.ai. Network or DNS failure."
+              exit 1
+              ;;
+            *)
+              echo "::error::Unexpected response from the ML AI Code API (HTTP ${code})."
+              exit 1
+              ;;
+          esac
