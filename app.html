@@ -1113,7 +1113,11 @@
         }
 
         function openSupport(message) {
-          proStatus.textContent = message || "";
+          var note = message || "";
+          if (!note && !WORKER_URL) {
+            note = "The studio proxy is not deployed yet, so codes cannot be checked.";
+          }
+          proStatus.textContent = note;
           if (typeof supportDialog.showModal === "function") supportDialog.showModal();
           else supportDialog.setAttribute("open", "");
           setPageInert(true);
@@ -1480,7 +1484,10 @@
             var dlg = document.getElementById(btn.dataset.open);
             if (!dlg) return;
             if (btn.dataset.open === "releases-dialog") loadReleases();
-            if (dlg.id === "support-dialog") proStatus.textContent = "";
+            if (dlg.id === "support-dialog") {
+              openSupport("");
+              return;
+            }
             if (typeof dlg.showModal === "function") dlg.showModal();
             else dlg.setAttribute("open", "");
             setPageInert(true);
