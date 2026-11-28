@@ -1171,16 +1171,34 @@
         copyBtn.addEventListener("click", function () {
           var text = commandCode.textContent;
           function done() {
-            copyStatus.textContent = "Command copied. Paste it in the repo root.";
+            copyStatus.textContent = "Copied. Paste it in the repo root.";
           }
           function failed() {
             copyStatus.textContent =
               "Copy failed. Select the command text and press Control+C.";
           }
+          function legacy() {
+            var area = document.createElement("textarea");
+            area.value = text;
+            area.setAttribute("readonly", "");
+            area.style.position = "fixed";
+            area.style.opacity = "0";
+            document.body.appendChild(area);
+            area.select();
+            var ok = false;
+            try {
+              ok = document.execCommand("copy");
+            } catch (err) {
+              ok = false;
+            }
+            document.body.removeChild(area);
+            if (ok) done();
+            else failed();
+          }
           if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(done, failed);
+            navigator.clipboard.writeText(text).then(done, legacy);
           } else {
-            failed();
+            legacy();
           }
         });
 
