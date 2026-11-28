@@ -1,5 +1,6 @@
-/* HyperFrames Studio service worker: cache-first shell, network fallback. */
-const CACHE = "hyperframes-studio-v1";
+/* HyperFrames Studio service worker: the page shell stays fresh, media is
+   network-only so a finished run is never served from cache. */
+const CACHE = "hyperframes-studio-v2";
 const SHELL = [
   "./app.html",
   "./manifest.json",
@@ -28,8 +29,27 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
-  // Video is streamed, not cached: let the browser handle range requests.
+  // Video is streamed, not cached: the player reloads out/video.mp4 after a run.
   if (request.destination === "video") return;
+
+  const url = new URL(request.url);
+  const isPage = request.mode === "navigate" || url.pathname.endsWith("/app.html");
+
+  if (isPage) {
+    // Network first, so a new deployment shows on the next load; cache is the offline copy.
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request).then((hit) => hit || caches.match("./app.html")))
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(request).then((hit) => {
