@@ -561,3 +561,139 @@ test("generate-image: 503 without the binding, slot released on failure, 429 pas
   assert.equal(body.error, "quota_exceeded");
   assert.equal(typeof body.resetAt, "string");
 });
+
+// ------------------------------------------------- device sessions and Pro codes
+
+async function signIn(env, deviceId, ip = "203.0.113.7") {
+  const res = await postPath("/auth/session", { deviceId, deviceName: "Test phone" }, { env, ip });
+  const body = await res.json();
+  return { res, body, token: body.session ? body.session.token : "" };
+}
+
+const DISPATCH = { prompt: "A neon stall in Manila", duration: 30, mode: "generate", resolution: "1080p" };
+
+test("session: mints a token per device and reuses it on the next visit", async () => {
+  const { env } = makeEnv();
+  const first = await signIn(env, "device-aaaaaaaa01");
+  assert.equal(first.res.status, 200);
+  assert.match(first.token, /^[a-f0-9]{48}$/);
+  assert.equal(first.body.session.deviceId, "device-aaaaaaaa01");
+  assert.equal(first.body.pro.active, false);
+
+  const again = await signIn(env, "device-aaaaaaaa01");
+  assert.equal(again.token, first.token, "a reload keeps the same device session");
+});
+
+test("session: rejects a device id that is not one", async () => {
+  const { env } = makeEnv();
+  const res = await postPath("/auth/session", { deviceId: "short" }, { env });
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error.code, "invalid_device");
+});
+
+test("session: GET /session needs a bearer token and names the device", async () => {
+  const { env } = makeEnv();
+  const anonymous = await get("/session", { env });
+  assert.equal(anonymous.status, 401);
+  assert.equal((await anonymous.json()).error.code, "session_required");
+
+  const { token } = await signIn(env, "device-bbbbbbbb02");
+  const mine = await get("/session", { env, headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(mine.status, 200);
+  const body = await mine.json();
+  assert.equal(body.session.deviceId, "device-bbbbbbbb02");
+  assert.equal(body.pro.active, false);
+});
+
+test("redeem: the first device claims the code, the same device redeems once", async () => {
+  const { env, store } = makeEnv();
+  const { token } = await signIn(env, "device-cccccccc03");
+  const auth = { Authorization: `Bearer ${token}` };
+
+  const first = await postPath("/redeem-pro", { code: "pro-test-1" }, { env, headers: auth });
+  assert.equal(first.status, 200);
+  const body = await first.json();
+  assert.equal(body.valid, true);
+  assert.equal(body.alreadyRedeemed, false);
+  assert.equal(body.pro.code, "PRO-TEST-1");
+  assert.ok(store.has("procode:PRO-TEST-1"), "the claim is written to KV");
+
+  const second = await postPath("/redeem-pro", { code: "PRO-TEST-1" }, { env, headers: auth });
+  assert.equal(second.status, 200);
+  assert.equal((await second.json()).alreadyRedeemed, true, "redeeming again on the same device is a no-op");
+
+  const session = await get("/session", { env, headers: auth });
+  assert.equal((await session.json()).pro.active, true, "the session reports the entitlement");
+});
+
+test("redeem: another device is refused and cannot spend the code", async () => {
+  const { env } = makeEnv();
+  const owner = await signIn(env, "device-dddddddd04");
+  await postPath("/redeem-pro", { code: "PRO-TEST-2" }, { env, headers: { Authorization: `Bearer ${owner.token}` } });
+
+  const other = await signIn(env, "device-eeeeeeee05");
+  const thief = await postPath("/redeem-pro", { code: "PRO-TEST-2" }, { env, headers: { Authorization: `Bearer ${other.token}` } });
+  assert.equal(thief.status, 409);
+  assert.equal((await thief.json()).error.code, "code_already_redeemed");
+  assert.equal((await get("/session", { env, headers: { Authorization: `Bearer ${other.token}` } }).then((r) => r.json())).pro.active, false);
+});
+
+test("redeem: needs a session, and an unknown code claims nothing", async () => {
+  const { env } = makeEnv();
+  const anonymous = await postPath("/redeem-pro", { code: "PRO-TEST-1" }, { env });
+  assert.equal(anonymous.status, 401);
+
+  const { token } = await signIn(env, "device-ffffffff06");
+  const auth = { Authorization: `Bearer ${token}` };
+  const unknown = await postPath("/redeem-pro", { code: "PRO-0000" }, { env, headers: auth });
+  assert.equal(unknown.status, 400);
+  assert.equal((await unknown.json()).error.code, "invalid_code");
+  assert.equal((await get("/session", { env, headers: auth }).then((r) => r.json())).pro.active, false);
+
+  const malformed = await postPath("/redeem-pro", { code: "hello" }, { env, headers: auth });
+  assert.equal(malformed.status, 400);
+});
+
+test("dispatch: a claimed code is refused on another device", async () => {
+  const { env } = makeEnv();
+  const owner = await signIn(env, "device-gggggggg07");
+  await postPath("/redeem-pro", { code: "PRO-TEST-1" }, { env, headers: { Authorization: `Bearer ${owner.token}` } });
+
+  const other = await signIn(env, "device-hhhhhhhh08");
+  const stolen = await postPath(
+    "/dispatch",
+    { ...DISPATCH, fps: 60, proCode: "PRO-TEST-1" },
+    { env, headers: { Authorization: `Bearer ${other.token}` } }
+  );
+  assert.equal(stolen.status, 403);
+  assert.equal((await stolen.json()).error.code, "code_already_redeemed");
+});
+
+test("dispatch: a redeemed session unlocks 60 fps without sending the code", async () => {
+  const { env } = makeEnv();
+  const { token } = await signIn(env, "device-iiiiiiii09");
+  await postPath("/redeem-pro", { code: "PRO-TEST-1" }, { env, headers: { Authorization: `Bearer ${token}` } });
+
+  const run = await postPath(
+    "/dispatch",
+    { ...DISPATCH, fps: 60, resolution: "1440p" },
+    { env, headers: { Authorization: `Bearer ${token}` } }
+  );
+  assert.equal(run.status, 200, "Pro comes from the session, not only from a pasted code");
+  const body = await run.json();
+  assert.equal(body.pro, true);
+});
+
+test("logout: drops the token but the device keeps its code", async () => {
+  const { env } = makeEnv();
+  const { token } = await signIn(env, "device-jjjjjjjj10");
+  const auth = { Authorization: `Bearer ${token}` };
+  await postPath("/redeem-pro", { code: "PRO-TEST-2" }, { env, headers: auth });
+
+  const out = await postPath("/auth/logout", {}, { env, headers: auth });
+  assert.equal(out.status, 200);
+  assert.equal((await get("/session", { env, headers: auth })).status, 401, "the token is gone");
+
+  const after = await postPath("/dispatch", { ...DISPATCH, fps: 60, proCode: "PRO-TEST-2", deviceId: "device-jjjjjjjj10" }, { env });
+  assert.equal(after.status, 200, "the code still belongs to this device");
+});

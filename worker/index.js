@@ -38,6 +38,17 @@ const IMAGE_PROMPT_MAX = 2000;
 const IMAGE_STEPS = [1, 2, 3, 4, 5, 6, 7, 8];
 const IMAGE_TIMEOUT_MS = 60000;
 
+// Device sessions (POST /auth/session): a token per device, kept in PRO_KV.
+const SESSION_TTL_S = 30 * 24 * 60 * 60;
+const SESSION_LIMIT = 12;
+const SESSION_WINDOW_MS = 60 * 60 * 1000;
+const REDEEM_IP_LIMIT = 10;
+const REDEEM_WINDOW_MS = 60 * 60 * 1000;
+const REDEEM_DEVICE_LIMIT = 6;
+const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+const CODE_PATTERN = /^PRO-[A-Z0-9](?:[A-Z0-9-]{2,20})$/;
+const SESSION_TOKEN_PATTERN = /^[a-f0-9]{32,64}$/;
+
 const IDEMPOTENCY_TTL_S = 600;
 const RELEASES_TTL_S = 120;
 const PROMPT_MAX = 2000;
@@ -89,7 +100,7 @@ function corsHeaders(request, { origins }) {
     headers: {
       "access-control-allow-origin": origin,
       "access-control-allow-methods": "GET, POST, OPTIONS",
-      "access-control-allow-headers": "Content-Type, Idempotency-Key",
+      "access-control-allow-headers": "Content-Type, Idempotency-Key, Authorization",
       "access-control-max-age": "86400",
       "access-control-expose-headers": "X-Reset-At, Retry-After",
       vary: "Origin",
@@ -115,26 +126,33 @@ function log(event) {
 
 // ---------------------------------------------------------------- KV helpers
 
+// Pro sessions and code claims live in PRO_KV; the free-rate windows live in RATE.
+// PRO_KV is optional so `wrangler dev` and the tests can run with one namespace.
+const kvNamespace = (env) => env.PRO_KV || env.RATE || null;
+
 async function kvGet(env, key) {
-  if (!env.RATE) return memoryStore.get(key) ?? null;
-  const value = await env.RATE.get(key);
+  const ns = kvNamespace(env);
+  if (!ns) return memoryStore.get(key) ?? null;
+  const value = await ns.get(key);
   return value ?? null;
 }
 
 async function kvPut(env, key, value, expirationTtl) {
-  if (!env.RATE) {
+  const ns = kvNamespace(env);
+  if (!ns) {
     memoryStore.set(key, value);
     return;
   }
-  await env.RATE.put(key, typeof value === "string" ? value : JSON.stringify(value), expirationTtl ? { expirationTtl } : undefined);
+  await ns.put(key, typeof value === "string" ? value : JSON.stringify(value), expirationTtl ? { expirationTtl } : undefined);
 }
 
 async function kvDelete(env, key) {
-  if (!env.RATE) {
+  const ns = kvNamespace(env);
+  if (!ns) {
     memoryStore.delete(key);
     return;
   }
-  await env.RATE.delete(key);
+  await ns.delete(key);
 }
 
 async function readStamps(env, key) {
@@ -208,6 +226,7 @@ const FIELD_TYPES = {
   jobId: "string",
   extendFrom: "string",
   proCode: "string",
+  deviceId: "string",
   dryRun: "boolean",
 };
 
@@ -269,6 +288,10 @@ function readBody(body) {
   if (extendFrom.error) return { error: extendFrom.error };
   const proCode = typeof body.proCode === "string" ? body.proCode.trim() : "";
   if (proCode.length > 200) return { error: fail(400, "invalid_pro_code", "That code is not valid.") };
+  const deviceId = typeof body.deviceId === "string" ? body.deviceId.trim() : "";
+  if (deviceId && !DEVICE_ID_PATTERN.test(deviceId)) {
+    return { error: fail(400, "invalid_device", "Send a device id of 8 to 64 letters, digits, _ or -.") };
+  }
   return {
     value: {
       prompt,
@@ -282,6 +305,7 @@ function readBody(body) {
       jobId: jobId.value || newJobId(),
       extendFrom: extendFrom.value,
       proCode,
+      deviceId,
       dryRun,
     },
   };
@@ -296,6 +320,108 @@ function proCodes(env) {
 
 function isValidProCode(code, env) {
   return Boolean(code) && proCodes(env).includes(code);
+}
+
+// ------------------------------------------------- sessions and Pro claims
+
+function newSessionToken() {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function bearerToken(request) {
+  const raw = (request.headers.get("Authorization") || "").trim();
+  const match = /^Bearer\s+([A-Za-z0-9_-]+)$/.exec(raw);
+  return match ? match[1] : "";
+}
+
+function publicSession(session) {
+  return {
+    token: session.token,
+    deviceId: session.deviceId,
+    deviceName: session.deviceName,
+    createdAt: session.createdAt,
+    expiresAt: session.expiresAt,
+  };
+}
+
+async function readSession(env, token) {
+  if (!SESSION_TOKEN_PATTERN.test(token || "")) return null;
+  const raw = await kvGet(env, `sess:${token}`);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.deviceId !== "string" || !DEVICE_ID_PATTERN.test(parsed.deviceId)) return null;
+    return { ...parsed, token };
+  } catch {
+    return null;
+  }
+}
+
+async function readEntitlement(env, deviceId) {
+  if (!deviceId) return null;
+  const raw = await kvGet(env, `pro-device:${deviceId}`);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed.code === "string" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readCodeClaim(env, code) {
+  const raw = await kvGet(env, `procode:${code}`);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed.deviceId === "string" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// A code is single-use: the first device to redeem it owns it for good. KV has
+// no compare-and-swap, so the claim is read then written once; the window is
+// small and a second device is rejected on every later call.
+async function claimCode(env, code, session) {
+  const claimedAt = new Date().toISOString();
+  const claim = {
+    code,
+    deviceId: session.deviceId,
+    deviceName: session.deviceName || "this device",
+    sessionId: session.token.slice(0, 8),
+    claimedAt,
+  };
+  await kvPut(env, `procode:${code}`, JSON.stringify(claim));
+  const entitlement = { code, claimedAt, active: true, deviceId: session.deviceId };
+  await kvPut(env, `pro-device:${session.deviceId}`, JSON.stringify(entitlement));
+  return { claim, entitlement };
+}
+
+// Dispatch accepts a Pro code or a session that already redeemed one. A code
+// redeemed by another device is refused, which is what keeps it single-use.
+async function resolvePro(request, env, proCode, requestDeviceId) {
+  const session = await readSession(env, bearerToken(request));
+  // Without a session the page still names its device, so a code it already
+  // redeemed keeps working after a sign-out; an unknown device matches no claim.
+  const deviceId = session
+    ? session.deviceId
+    : DEVICE_ID_PATTERN.test(requestDeviceId || "")
+      ? requestDeviceId
+      : "";
+  if (deviceId) {
+    const entitlement = await readEntitlement(env, deviceId);
+    if (entitlement) return { pro: true, via: "session", session, deviceId, code: entitlement.code };
+  }
+  if (!proCode) return { pro: false, session, deviceId, code: "" };
+  if (!isValidProCode(proCode, env)) return { pro: false, session, deviceId, code: proCode, invalidCode: true };
+  const claim = await readCodeClaim(env, proCode);
+  if (claim && claim.deviceId !== deviceId) {
+    return { pro: false, session, deviceId, code: proCode, foreignClaim: claim };
+  }
+  return { pro: true, via: "code", session, deviceId, code: proCode };
 }
 
 // ------------------------------------------------------------------ upstream
@@ -348,6 +474,160 @@ async function handleVerifyPro(request, env) {
   return json({ valid }, 200);
 }
 
+// Read the JSON body of an auth request: an object, or 400.
+async function readJsonBody(request) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return { error: fail(400, "invalid_json", "The request body must be JSON.") };
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { error: fail(400, "invalid_json", "The request body must be a JSON object.") };
+  }
+  return { body };
+}
+
+function proResponse(entitlement) {
+  if (!entitlement) return { active: false, code: "", claimedAt: null };
+  return { active: true, code: entitlement.code, claimedAt: entitlement.claimedAt || null };
+}
+
+// POST /auth/session — the studio's login: a device signs in with a stable id
+// and gets a token it sends as `Authorization: Bearer` from then on.
+async function handleCreateSession(request, env) {
+  const reqId = requestId();
+  const ip = clientIp(request);
+  const { body, error } = await readJsonBody(request);
+  if (error) return error;
+
+  const deviceId = typeof body.deviceId === "string" ? body.deviceId.trim() : "";
+  if (!DEVICE_ID_PATTERN.test(deviceId)) {
+    return fail(400, "invalid_device", "Send a device id of 8 to 64 letters, digits, _ or -.");
+  }
+  const deviceName = typeof body.deviceName === "string" ? body.deviceName.trim().slice(0, 60) : "";
+
+  const created = windowState(await readStamps(env, `sess:${ip}`), Date.now(), SESSION_LIMIT, SESSION_WINDOW_MS);
+  if (created.remaining <= 0) return quotaExceeded(created.resetAt);
+
+  // One live session per device: a reload keeps the same token instead of piling up.
+  const stored = await kvGet(env, `device:${deviceId}`);
+  const reusable = SESSION_TOKEN_PATTERN.test(stored || "") ? await readSession(env, stored) : null;
+  const token = reusable ? reusable.token : newSessionToken();
+  const now = Date.now();
+  const session = {
+    token,
+    deviceId,
+    deviceName: deviceName || (reusable && reusable.deviceName) || "",
+    createdAt: new Date(now).toISOString(),
+    lastSeenAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + SESSION_TTL_S * 1000).toISOString(),
+  };
+  await kvPut(env, `sess:${token}`, JSON.stringify(session), SESSION_TTL_S);
+  await kvPut(env, `device:${deviceId}`, token, SESSION_TTL_S);
+  if (!reusable) await writeStamps(env, `sess:${ip}`, [...created.live, now], SESSION_WINDOW_MS);
+
+  const entitlement = await readEntitlement(env, deviceId);
+  log({ evt: "session.ok", reqId, fresh: Boolean(reusable) === false, pro: Boolean(entitlement) });
+  return json(
+    { session: publicSession(session), pro: proResponse(entitlement), quota: await readQuota(env, ip) },
+    200,
+    { "cache-control": "no-store" }
+  );
+}
+
+// GET /session — who this token belongs to, and whether it carries Pro.
+async function handleSession(request, env) {
+  const session = await readSession(env, bearerToken(request));
+  if (!session) return fail(401, "session_required", "Sign in on this device to continue.");
+  const entitlement = await readEntitlement(env, session.deviceId);
+  return json(
+    {
+      session: publicSession(session),
+      pro: proResponse(entitlement),
+      quota: await readQuota(env, clientIp(request)),
+    },
+    200,
+    { "cache-control": "no-store" }
+  );
+}
+
+// POST /auth/logout — drops the token. The code stays bound to the device, so
+// signing in again on the same phone restores Pro without spending it twice.
+async function handleLogout(request, env) {
+  const token = bearerToken(request);
+  const session = await readSession(env, token);
+  if (session) {
+    await kvDelete(env, `sess:${session.token}`);
+    const stored = await kvGet(env, `device:${session.deviceId}`);
+    if (stored === session.token) await kvDelete(env, `device:${session.deviceId}`);
+  }
+  log({ evt: "session.logout", reqId: requestId(), hadSession: Boolean(session) });
+  return json({ ok: true }, 200, { "cache-control": "no-store" });
+}
+
+// POST /redeem-pro — single-use, device-locked redemption of a PRO- code.
+async function handleRedeemPro(request, env) {
+  const reqId = requestId();
+  const ip = clientIp(request);
+  const session = await readSession(env, bearerToken(request));
+  if (!session) {
+    return fail(401, "session_required", "Sign in on this device before redeeming a Pro code.");
+  }
+  const { body, error } = await readJsonBody(request);
+  if (error) return error;
+
+  const code = typeof body.code === "string" ? body.code.trim().toUpperCase() : "";
+  if (!CODE_PATTERN.test(code)) {
+    return fail(400, "invalid_code", "That is not a Pro code. Codes look like PRO-1234.");
+  }
+  const deviceId = typeof body.deviceId === "string" && body.deviceId.trim() ? body.deviceId.trim() : session.deviceId;
+  if (deviceId !== session.deviceId) {
+    return fail(403, "device_mismatch", "That session belongs to another device.");
+  }
+
+  const ipAttempts = windowState(await readStamps(env, `pro:${ip}`), Date.now(), PRO_TRY_LIMIT, PRO_TRY_WINDOW_MS);
+  if (ipAttempts.remaining <= 0) return quotaExceeded(ipAttempts.resetAt);
+  const deviceAttempts = windowState(await readStamps(env, `redeem:${deviceId}`), Date.now(), REDEEM_DEVICE_LIMIT, REDEEM_WINDOW_MS);
+  if (deviceAttempts.remaining <= 0) return quotaExceeded(deviceAttempts.resetAt);
+
+  const stampFailure = async () => {
+    const now = Date.now();
+    await writeStamps(env, `pro:${ip}`, [...ipAttempts.live, now], PRO_TRY_WINDOW_MS);
+    await writeStamps(env, `redeem:${deviceId}`, [...deviceAttempts.live, now], REDEEM_WINDOW_MS);
+  };
+
+  if (!isValidProCode(code, env)) {
+    await stampFailure();
+    log({ evt: "redeem.rejected", reqId, reason: "unknown_code" });
+    return fail(400, "invalid_code", "That Pro code is not one of ours.");
+  }
+
+  const claim = await readCodeClaim(env, code);
+  if (claim && claim.deviceId !== deviceId) {
+    await stampFailure();
+    log({ evt: "redeem.rejected", reqId, reason: "claimed_elsewhere" });
+    return fail(409, "code_already_redeemed", "That Pro code was already activated on another device.", {
+      claimedAt: claim.claimedAt,
+    });
+  }
+
+  const entitlement = claim ? (await readEntitlement(env, deviceId)) || claim : (await claimCode(env, code, session)).entitlement;
+  log({ evt: "redeem.ok", reqId, alreadyRedeemed: Boolean(claim) });
+  return json(
+    {
+      ok: true,
+      valid: true,
+      alreadyRedeemed: Boolean(claim),
+      pro: proResponse(entitlement),
+      session: publicSession(session),
+      quota: await readQuota(env, ip),
+    },
+    200,
+    { "cache-control": "no-store" }
+  );
+}
+
 async function handleDispatch(request, env) {
   const reqId = requestId();
   const config = cfg(env);
@@ -371,7 +651,14 @@ async function handleDispatch(request, env) {
   }
   const value = parsed.value;
 
-  const pro = isValidProCode(value.proCode, env);
+  // Pro comes from the device's session (a redeemed code) or from a code this
+  // request carries, as long as no other device has claimed that code.
+  const resolution = await resolvePro(request, env, value.proCode, value.deviceId);
+  if (resolution.foreignClaim) {
+    log({ evt: "dispatch.rejected", reqId, reason: "code_claimed_elsewhere" });
+    return fail(403, "code_already_redeemed", "That Pro code was already activated on another device.");
+  }
+  const pro = resolution.pro;
   const wantsPro = value.fps === PRO_FRAME_RATE || value.resolution === PRO_RESOLUTION;
   if (wantsPro && !pro) {
     log({ evt: "dispatch.rejected", reqId, reason: "pro" });
@@ -642,6 +929,10 @@ async function handleGenerateImage(request, env) {
 const ROUTES = {
   "/dispatch": "POST",
   "/verify-pro": "POST",
+  "/redeem-pro": "POST",
+  "/auth/session": "POST",
+  "/auth/logout": "POST",
+  "/session": "GET",
   "/generate-image": "POST",
   "/status": "GET",
   "/releases": "GET",
@@ -664,10 +955,19 @@ export default {
       if (route === "POST /dispatch") response = await handleDispatch(request, env);
       else if (route === "POST /generate-image") response = await handleGenerateImage(request, env);
       else if (route === "POST /verify-pro") response = await handleVerifyPro(request, env);
+      else if (route === "POST /redeem-pro") response = await handleRedeemPro(request, env);
+      else if (route === "POST /auth/session") response = await handleCreateSession(request, env);
+      else if (route === "POST /auth/logout") response = await handleLogout(request, env);
+      else if (route === "GET /session") response = await handleSession(request, env);
       else if (route === "GET /status") response = await handleStatus(request, env);
       else if (route === "GET /releases") response = await handleReleases(request, env);
       else if (ROUTES[path]) response = fail(405, "method_not_allowed", `${path} only accepts ${ROUTES[path]}.`);
-      else response = fail(404, "not_found", "Unknown route. Use /dispatch, /generate-image, /verify-pro, /status or /releases.");
+      else
+        response = fail(
+          404,
+          "not_found",
+          "Unknown route. Use /dispatch, /generate-image, /verify-pro, /redeem-pro, /auth/session, /session, /status or /releases."
+        );
     } catch (err) {
       log({ evt: "worker.error", route, message: err.message });
       response = fail(500, "internal_error", "The studio proxy failed. Try again.");

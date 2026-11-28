@@ -581,6 +581,60 @@
       .code-box .btn {
         margin-top: var(--s-3);
       }
+
+      /* Device session: the login that carries a Pro code, one phone at a time. */
+      .session {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: var(--s-3);
+        margin-top: var(--s-4);
+        padding: var(--s-3);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-1);
+        background: var(--surface);
+      }
+      .session-copy {
+        min-width: 0;
+      }
+      .session-pill {
+        display: inline-block;
+        padding: 2px var(--s-2);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: var(--step--1);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      .session-pill.is-on {
+        border-color: var(--border-strong);
+        color: var(--ink);
+      }
+      .session-pill.is-pro {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: #04060d;
+      }
+      .session-state {
+        margin: var(--s-2) 0 0;
+        font-size: var(--step--1);
+        line-height: 1.5;
+      }
+      .session-device {
+        margin: var(--s-1) 0 0;
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: var(--step--1);
+        letter-spacing: 0.04em;
+        overflow-wrap: anywhere;
+      }
+      .session-btn {
+        flex: none;
+        min-height: 44px;
+        white-space: nowrap;
+      }
       [hidden] {
         display: none !important;
       }
@@ -1177,7 +1231,8 @@
         <p>
           GCash and Maya stay for tips. The Pro upgrade itself goes through PayPal or a code
           from the <button class="link-btn" type="button" data-open="pro-dialog">⚡ Go Pro</button> panel.
-          The studio never asks for a phone number, an OTP or a login.
+          The studio never asks for a phone number, an OTP or a password: a Pro code signs this
+          device in and stays on it.
         </p>
       </div>
     </dialog>
@@ -1192,6 +1247,17 @@
       <div class="dialog-body">
         <p class="quota-line" id="pro-quota">Free plan: 3 videos a day, 3 extends every 5 hours.</p>
         <p class="countdown" id="pro-countdown">Next free slot in —</p>
+
+        <div class="session" id="session-row">
+          <div class="session-copy">
+            <span class="session-pill" id="session-pill">Free</span>
+            <p class="session-state" id="session-state">
+              Sign in to spend and keep a Pro code on this device.
+            </p>
+            <p class="session-device" id="session-device"></p>
+          </div>
+          <button class="btn btn--ghost session-btn" type="button" id="session-btn">Sign in</button>
+        </div>
 
         <table class="compare">
           <thead>
@@ -1254,8 +1320,11 @@
               placeholder="PRO-0000"
             />
           </div>
+          <p class="hint" id="code-hint">
+            One code unlocks one device, once. It stays with this phone or laptop after you sign in.
+          </p>
           <button class="btn btn--primary btn--wide" type="button" id="claim-pro">
-            Check this code
+            Activate on this device
           </button>
         </div>
 
@@ -1291,6 +1360,11 @@
         var paypalLink = document.getElementById("paypal");
         var showCode = document.getElementById("show-code");
         var codeBox = document.getElementById("code-box");
+        var sessionPill = document.getElementById("session-pill");
+        var sessionState = document.getElementById("session-state");
+        var sessionDevice = document.getElementById("session-device");
+        var sessionBtn = document.getElementById("session-btn");
+        var codeHint = document.getElementById("code-hint");
         var planBadge = document.getElementById("plan-badge");
         var planNote = document.getElementById("plan-note");
         var segDuration = document.getElementById("seg-duration");
@@ -1327,6 +1401,9 @@
         // Every finished render this device made, newest first.
         var HISTORY_KEY = "anim8reel_history";
         var HISTORY_MAX = 30;
+        // The Worker session that carries a redeemed Pro code.
+        var DEVICE_KEY = "anim8reel_device";
+        var SESSION_KEY = "anim8reel_session";
         var POLL_MS = 10000;
         var POLL_LIMIT_MS = 45 * 60 * 1000;
         var GEN_LIMIT = 3;
@@ -1377,6 +1454,122 @@
 
         function isPro() {
           return proCode() !== "";
+        }
+
+        // ---- device session: the login that carries a Pro code ----
+        // No email, no password, no OTP: the Worker mints a token for this device,
+        // and a redeemed code is bound to the device id, so it cannot travel.
+        var session = null;
+        var sessionAsk = null;
+
+        function deviceId() {
+          var stored = readLocal(DEVICE_KEY, "");
+          if (/^[A-Za-z0-9_-]{8,64}$/.test(stored)) return stored;
+          var bytes = new Uint8Array(12);
+          if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+          else for (var i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+          var id = "dev-" + Array.prototype.map
+            .call(bytes, function (byte) {
+              return ("0" + byte.toString(16)).slice(-2);
+            })
+            .join("");
+          writeLocal(DEVICE_KEY, id);
+          return id;
+        }
+
+        function deviceLabel() {
+          var ua = navigator.userAgent || "";
+          if (/iPhone/i.test(ua)) return "iPhone";
+          if (/iPad/i.test(ua)) return "iPad";
+          if (/Android/i.test(ua)) return "Android phone";
+          if (/Macintosh/i.test(ua)) return "Mac";
+          if (/Windows/i.test(ua)) return "Windows PC";
+          return "this browser";
+        }
+
+        function sessionToken() {
+          return readLocal(SESSION_KEY, "");
+        }
+
+        function authHeaders(extra) {
+          var headers = extra || {};
+          var token = sessionToken();
+          if (token) headers.Authorization = "Bearer " + token;
+          return headers;
+        }
+
+        function renderSession() {
+          if (!sessionPill || !sessionState) return;
+          var token = sessionToken();
+          var pro = isPro();
+          if (!WORKER_URL) {
+            sessionPill.textContent = "Offline";
+            sessionPill.className = "session-pill";
+            sessionState.textContent =
+              "Sessions run on the studio proxy, which is not configured yet. Codes cannot be checked until it is.";
+          } else if (token) {
+            sessionPill.textContent = pro ? "Pro · locked" : "Signed in";
+            sessionPill.className = "session-pill" + (pro ? " is-pro" : " is-on");
+            sessionState.textContent = pro
+              ? "This device holds the code: 60 fps and 1440p stay open here, and the code cannot be used on another phone."
+              : "Signed in on " +
+                (session && session.deviceName ? session.deviceName : deviceLabel()) +
+                ". Paste a Pro code to unlock 60 fps and 1440p.";
+          } else {
+            sessionPill.textContent = "Signed out";
+            sessionPill.className = "session-pill";
+            sessionState.textContent =
+              "Sign in to unlock Pro on this device. No email or password: the studio keeps a token for this browser.";
+          }
+          if (sessionDevice) sessionDevice.textContent = "Device · " + (session ? session.deviceId : deviceId()).slice(0, 14);
+          if (sessionBtn) sessionBtn.textContent = token ? "Sign out" : "Sign in";
+        }
+
+        // One request per page: a live device session is reused, not re-minted.
+        function ensureSession(force) {
+          if (!WORKER_URL) return Promise.resolve(null);
+          if (session && !force) return Promise.resolve(session);
+          if (sessionAsk && !force) return sessionAsk;
+          sessionAsk = fetch(api("/auth/session"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ deviceId: deviceId(), deviceName: deviceLabel() }),
+          })
+            .then(jsonResponse)
+            .then(function (res) {
+              sessionAsk = null;
+              if (!res.ok || !res.payload.session || !res.payload.session.token) return null;
+              session = res.payload.session;
+              writeLocal(SESSION_KEY, session.token);
+              if (res.payload.pro && res.payload.pro.active && res.payload.pro.code) {
+                writeLocal(PRO_CODE_KEY, res.payload.pro.code);
+              }
+              if (res.payload.quota) applyQuota(res.payload.quota);
+              renderSession();
+              renderPlan();
+              return res;
+            })
+            .catch(function () {
+              sessionAsk = null;
+              return null;
+            });
+          return sessionAsk;
+        }
+
+        function signOut() {
+          var token = sessionToken();
+          if (token && WORKER_URL) {
+            fetch(api("/auth/logout"), {
+              method: "POST",
+              headers: authHeaders({ "Content-Type": "application/json" }),
+              body: "{}",
+            }).catch(function () {
+              /* the token expires on its own if the proxy is unreachable */
+            });
+          }
+          writeLocal(SESSION_KEY, "");
+          session = null;
+          renderSession();
         }
 
         function workerBase() {
@@ -1612,6 +1805,12 @@
           showCode.hidden = isPro();
           paypalLink.hidden = isPro();
           dropPro.hidden = !isPro();
+          renderSession();
+          if (WORKER_URL) {
+            ensureSession().then(function () {
+              renderSession();
+            });
+          }
           renderPlan();
           tickCountdown();
           if (!isPro()) startCountdown();
@@ -1823,6 +2022,45 @@
           }).then(jsonResponse);
         }
 
+        // Redeem spends the code once and locks it to this device. A proxy that
+        // predates the route answers 404, so the plain check stays as a fallback.
+        function redeemCode(code) {
+          return ensureSession()
+            .then(function () {
+              return fetch(api("/redeem-pro"), {
+                method: "POST",
+                headers: authHeaders({ "Content-Type": "application/json" }),
+                body: JSON.stringify({ code: code, deviceId: deviceId() })
+              });
+            })
+            .then(jsonResponse)
+            .then(function (res) {
+              if (res.status === 404) return verifyCode(code);
+              return res;
+            });
+        }
+
+        function applyPro(code) {
+          writeLocal(PRO_CODE_KEY, code);
+          proInput.value = "";
+          codeBox.hidden = true;
+          showCode.hidden = true;
+          paypalLink.hidden = true;
+          dropPro.hidden = false;
+          renderSession();
+          renderPlan();
+          // Hiding the button that had focus can leave the panel scrolled, which
+          // slides the body text under the header. Bring the panel back to the top.
+          resetPanelScroll();
+        }
+
+        function resetPanelScroll() {
+          var body = proDialog.querySelector(".dialog-body");
+          var heading = document.getElementById("pro-title");
+          if (heading) heading.focus();
+          if (body) body.scrollTop = 0;
+        }
+
         function claimNote() {
           if (!WORKER_URL) {
             proStatus.textContent = "The studio proxy is not deployed yet, so codes cannot be checked.";
@@ -1840,20 +2078,26 @@
           }
           if (!claimNote()) return;
           claimPro.disabled = true;
-          proStatus.textContent = "Checking the code…";
-          verifyCode(code)
+          proStatus.textContent = "Activating the code on this device…";
+          redeemCode(code)
             .then(function (res) {
               claimPro.disabled = false;
               if (res.ok && res.payload.valid) {
-                writeLocal(PRO_CODE_KEY, code);
-                proInput.value = "";
-                codeBox.hidden = true;
-                showCode.hidden = true;
-                paypalLink.hidden = true;
-                dropPro.hidden = false;
-                proStatus.textContent = "Pro unlocked on this device: 60 fps and 1440p are open.";
+                applyPro(res.payload.pro && res.payload.pro.code ? res.payload.pro.code : code);
+                proStatus.textContent = res.payload.alreadyRedeemed
+                  ? "Pro restored on this device: 60 fps and 1440p are open."
+                  : "Pro unlocked on this device: 60 fps and 1440p are open. The code cannot be used on another phone.";
                 stopCountdown();
-                renderPlan();
+                return;
+              }
+              if (res.status === 409) {
+                proStatus.textContent =
+                  "That code is already active on another device. One code works on one device only — tap PayPal for a fresh one.";
+                return;
+              }
+              if (res.status === 401) {
+                proStatus.textContent = "The device session expired. Tap Sign in, then activate the code again.";
+                renderSession();
                 return;
               }
               if (res.status === 429) {
@@ -1868,6 +2112,38 @@
               proStatus.textContent = "Could not reach the studio proxy. Check the connection and try again.";
             });
         });
+
+        if (sessionBtn) {
+          sessionBtn.addEventListener("click", function () {
+            if (!WORKER_URL) {
+              proStatus.textContent = "The studio proxy is not configured yet, so signing in is unavailable.";
+              return;
+            }
+            if (sessionToken()) {
+              signOut();
+              proStatus.textContent =
+                "Signed out. Your Pro code stays bound to this device: sign in again and it is restored.";
+              return;
+            }
+            sessionBtn.disabled = true;
+            proStatus.textContent = "Signing this device in…";
+            ensureSession(true).then(function (res) {
+              sessionBtn.disabled = false;
+              if (res && res.payload && res.payload.session) {
+                var code = res.payload.pro && res.payload.pro.active ? res.payload.pro.code : "";
+                if (code) {
+                  applyPro(code);
+                  proStatus.textContent = "Signed in. Pro is restored on this device.";
+                } else {
+                  proStatus.textContent = "Signed in on this device. Paste your Pro code to unlock 60 fps and 1440p.";
+                }
+              } else {
+                proStatus.textContent = "Could not sign in: the proxy did not answer. Try again in a moment.";
+              }
+              renderSession();
+            });
+          });
+        }
 
         proInput.addEventListener("keydown", function (event) {
           if (event.key === "Enter") {
@@ -1889,10 +2165,14 @@
           markSeg(segFps, 30);
           markSeg(segResolution, "1080p");
           dropPro.hidden = true;
-          showCode.hidden = false;
+          showCode.hidden = true;
           paypalLink.hidden = false;
-          proStatus.textContent = "Back to Free: 30 fps at 1080p.";
+          codeBox.hidden = false;
+          proStatus.textContent =
+            "Back to Free: 30 fps at 1080p. The code stays bound to this device, so it cannot be moved to another one.";
+          renderSession();
           renderPlan();
+          resetPanelScroll();
           startCountdown();
         });
 
@@ -1973,11 +2253,12 @@
             extendFrom: mode === "extend" ? extendSource : "",
           };
           if (proCode()) body.proCode = proCode();
+          body.deviceId = deviceId();
 
-          var headers = {
+          var headers = authHeaders({
             "Content-Type": "application/json",
             "Idempotency-Key": "studio-" + jobId,
-          };
+          });
 
           fetch(api("/dispatch"), { method: "POST", headers: headers, body: JSON.stringify(body) })
             .then(jsonResponse)
@@ -1996,7 +2277,17 @@
                 if (described.code === "pro_required" || described.code === "invalid_pro_code") {
                   setBusy(false);
                   writeLocal(PRO_CODE_KEY, "");
+                  renderSession();
                   setStatus("error", "Pro is not unlocked.", described.text);
+                  openPro(described.text);
+                  renderPlan();
+                  return;
+                }
+                if (described.code === "code_already_redeemed") {
+                  setBusy(false);
+                  writeLocal(PRO_CODE_KEY, "");
+                  renderSession();
+                  setStatus("error", "That Pro code is spent.", described.text);
                   openPro(described.text);
                   renderPlan();
                   return;
@@ -2376,6 +2667,12 @@
         );
 
         if (WORKER_URL) {
+          // Restore this device's session and any Pro code it already redeemed,
+          // so a reload never loses Pro after localStorage was partly cleared.
+          ensureSession().then(function () {
+            renderSession();
+            renderPlan();
+          });
           fetch(api("/status"))
             .then(function (r) {
               return r.ok ? r.json() : null;
@@ -2394,17 +2691,21 @@
           if (!WORKER_URL) {
             openPro("The studio proxy is not deployed yet, so the code in this link cannot be checked.");
           } else {
-            setStatus("running", "Checking the Pro code in this link…");
-            verifyCode(linkCode)
+            setStatus("running", "Activating the Pro code in this link on this device…");
+            redeemCode(linkCode)
               .then(function (res) {
                 if (res.ok && res.payload.valid) {
-                  writeLocal(PRO_CODE_KEY, linkCode);
-                  renderPlan();
+                  applyPro(linkCode);
                   setStatus(
                     "done",
                     "Pro unlocked on this device.",
-                    "60 fps and 1440p are now selectable, and the free quotas no longer apply."
+                    "60 fps and 1440p are now selectable, and the free quotas no longer apply. The code stays with this device."
                   );
+                  return;
+                }
+                if (res.status === 409) {
+                  openPro("That code is already active on another device. Tap PayPal for a fresh one.");
+                  setStatus("error", "Pro code already used.", "One code works on one device only.");
                   return;
                 }
                 openPro("That Pro code in the link did not work. Check it and try again.");

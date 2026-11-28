@@ -149,9 +149,13 @@ test("studio: one prompt box starts a run through the Worker", () => {
 
 test("studio: no GitHub token or API key reaches the browser", () => {
   assert.match(app, /var WORKER_URL = "https:\/\/hyperframes-studio\.jmoon028\.workers\.dev"/);
-  for (const needle of ["PAT_KEY", "Personal access token", "ghp_", "github_pat_", "Authorization"]) {
+  for (const needle of ["PAT_KEY", "Personal access token", "ghp_", "github_pat_"]) {
     assert.ok(!app.includes(needle), `app.html still carries the token flow: ${needle}`);
   }
+  // The one Authorization header the page sets is this device's Worker session
+  // token; no GitHub credential is ever read in the browser.
+  assert.ok(!/\$\{(GH|GITHUB)_TOKEN\}/.test(app), "app.html must not reference a GitHub token");
+  assert.match(app, /headers\.Authorization = "Bearer " \+ token/);
   assert.match(app, /https:\/\/api\.github\.com\/repos\/" \+ REPO \+ "\/releases/, "releases keep the direct fallback");
   assert.match(app, /fetchReleases\(api\("\/releases"\)\)/, "releases go through the Worker when it is configured");
 });
@@ -228,4 +232,29 @@ test("studio: the aspect pills adapt the player and the canvas", () => {
   assert.match(app, /if \(aspectRatio === "16:9"\) return \{ width: long, height: base \}/);
   assert.match(app, /if \(aspectRatio === "1:1"\) return \{ width: base, height: base \}/);
   assert.ok(!app.includes("1440x2560"), "the page speaks 1440p, not raw pixels");
+});
+
+test("studio: the Pro panel signs a device in and redeems a code through the Worker", () => {
+  // Session row: state pill, one line about the device, and a sign-in button.
+  assert.match(app, /id="session-pill"/);
+  assert.match(app, /id="session-state"/);
+  assert.match(app, /id="session-device"/);
+  assert.match(app, /id="session-btn"/);
+  assert.match(app, /Sign out/);
+  // Session endpoints, with the token sent as a bearer header.
+  assert.match(app, /api\("\/auth\/session"\)/);
+  assert.match(app, /api\("\/auth\/logout"\)/);
+  assert.match(app, /headers\.Authorization = "Bearer " \+ token/);
+  // Redemption is the path the claim button takes, and it says why 409 happens.
+  assert.match(app, /api\("\/redeem-pro"\)/);
+  assert.match(app, /body: JSON\.stringify\(\{ code: code, deviceId: deviceId\(\) \}\)/);
+  assert.match(app, /res\.status === 409/);
+  assert.match(app, /already active on another device/);
+  // A device id is stored once and reused; dispatch carries it.
+  assert.match(app, /var DEVICE_KEY = "anim8reel_device"/);
+  assert.match(app, /var SESSION_KEY = "anim8reel_session"/);
+  assert.match(app, /body\.deviceId = deviceId\(\)/);
+  // The old single check stays as the fallback for a proxy without the route.
+  assert.match(app, /if \(res\.status === 404\) return verifyCode\(code\)/);
+  assert.match(app, /api\("\/verify-pro"\)/);
 });

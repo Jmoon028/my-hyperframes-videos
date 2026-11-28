@@ -56,9 +56,18 @@ Routes (CORS: `https://jmoon028.github.io`, `http://localhost:3000`):
 
 | Route | Purpose |
 | --- | --- |
-| `POST /dispatch` | `{prompt, duration, fps, resolution, mode, proCode}` → dispatches the workflow. Extends are capped at 3 per IP per 5-hour window; `Idempotency-Key` replays a dispatch instead of repeating it; `{dryRun: true, fps: 60, proCode}` checks a Pro code without spending anything |
+| `POST /dispatch` | `{prompt, duration, fps, resolution, mode, proCode, jobId, aspectRatio, style}` → dispatches the workflow. Extends are capped at 3 per IP per 5-hour window; `Idempotency-Key` replays a dispatch instead of repeating it; `{dryRun: true, fps: 60, proCode}` checks a Pro code without spending anything |
+| `POST /auth/session` | `{deviceId, deviceName?}` → a 30-day device session `{session:{token,…}, pro, quota}`. Send the token as `Authorization: Bearer …` |
+| `GET /session` | Who the bearer token belongs to, its Pro entitlement and the caller's quota |
+| `POST /auth/logout` | Drops the token; the redeemed code stays bound to the device |
+| `POST /redeem-pro` | `{code}` with a bearer session → single-use, device-locked redemption. `409 code_already_redeemed` once another device holds the code |
+| `POST /verify-pro` | `{code}` → `{valid}`; a boolean check that does not claim the code |
 | `GET /status?after=<ms>` | Latest `workflow_dispatch` run plus the caller's extend quota |
 | `GET /releases` | Public release list, cached two minutes |
+
+Sessions and code claims live in the `PRO_KV` namespace (30-day sessions, codes permanent),
+so a code redeemed on one phone keeps working there after a reload and is refused on any
+other device.
 
 ## First render
 
