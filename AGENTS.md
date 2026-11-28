@@ -18,15 +18,20 @@ These four are specific to this repo and outrank the general guidance below.
    never released.
 3. **Every release carries social copy in `out/post.txt`** — hook line, two to four sentences,
    three hashtags — passed with `--notes-file out/post.txt`.
-4. **Delivery is `gh release create`** on `Jmoon028/my-hyperframes-videos`, never a loose MP4:
+4. **Delivery is `gh release create`** on `Jmoon028/my-hyperframes-videos`, never a loose MP4.
+   Every dispatched run carries its own `jobId`, so its files and its release are its own —
+   never reuse another job's names:
 
 ```bash
-npx hyperframes render index.html --end 30 -q delivery -o out/video.mp4
-gh release create "v$(date -u +%Y%m%d-%H%M)-<niche>-30s" out/video.mp4 \
+npx hyperframes render index.html --end 30 -q delivery -o out/anim8reel-<jobId>.mp4
+gh release create "job-<jobId>" out/anim8reel-<jobId>.mp4 \
   --repo Jmoon028/my-hyperframes-videos \
-  --title "<Niche> · 30s" \
+  --title "<Niche> · <aspect>-<duration>s" \
   --notes-file out/post.txt
 ```
+
+   Refresh `out/video.mp4` as a copy of the newest render so the studio keeps a stable
+   latest cut, but publish and commit under `anim8reel-<jobId>.mp4`.
 
 `app.html` reads that release list for its video history, so tag, title and asset name are
 part of the product. Never commit `node_modules/`, `.hyperframes/`, `.thumbnails/` or
@@ -172,19 +177,29 @@ our own Worker's `env.AI`, not a paid API.
 4. A video with sound keeps it on the `<video>` (`data-has-audio="true"`, no `muted`). Use a separate `<audio>` for music, voiceover, replacement audio, J/L cuts, or audio detached in Studio. Silent footage and b-roll: `muted`.
 5. Sub-compositions use `data-composition-src="compositions/file.html"` to reference other HTML files
 6. Only deterministic logic — no `Date.now()`, no `Math.random()`, no network fetches
-7. Resolution labels map to 9:16 sizes: `720p` = 720x1280, `1080p` = 1080x1920, `1440p` = 1440x2560. `1440p` and 60 fps are Pro: the Worker only dispatches them with a valid `PRO_CODES` value
-8. After every render extract the last frame and commit it:
+7. Resolution and aspect ratio come from the dispatch inputs. The pixel canvas is
+   `data-width` × `data-height` on `index.html`: `720p` = 720/1280, `1080p` = 1080/1920,
+   `1440p` = 1440/2560 along the long edge. Shape follows `aspectRatio` — `9:16` is
+   portrait (1080x1920), `16:9` is landscape (1920x1080), `1:1` is square (1080x1080), and
+   Pro `1440p` gives 1440x2560, 2560x1440 or 1440x1440. Set both attributes before
+   rendering; a portrait composition rendered on a landscape canvas (or the reverse) is a
+   broken release. `1440p` and 60 fps are Pro: the Worker only dispatches them with a valid
+   `PRO_CODES` value
+8. After every render extract the last frame for that job and commit it:
    ```bash
-   ffmpeg -y -sseof -0.1 -i out/video.mp4 -frames:v 1 out/last_frame.png
+   ffmpeg -y -sseof -0.1 -i out/anim8reel-<jobId>.mp4 -frames:v 1 out/last_frame-<jobId>.png
    ```
-9. Continuations (`mode=extend`) never start over. Start from `out/video.mp4` and
-   `out/last_frame.png`, render the new scenes at the same size, frame rate and codec, then
-   stitch with the FFmpeg concat demuxer so the result is one file:
+   The job's `last_frame-<jobId>.png` is what `app.html` plays and what an extend starts from.
+9. Continuations (`mode=extend`) never start over and never touch another job's files. Start
+   from the source job's `out/anim8reel-<extendFrom>.mp4` and
+   `out/last_frame-<extendFrom>.png`, render the new scenes at the same size, frame rate and
+   codec, then stitch with the FFmpeg concat demuxer into this job's own render:
    ```bash
    printf "file '%s'\nfile '%s'\n" "$PWD/out/part-a.mp4" "$PWD/out/part-b.mp4" > out/concat.txt
-   ffmpeg -y -f concat -safe 0 -i out/concat.txt -c copy out/video.mp4
+   ffmpeg -y -f concat -safe 0 -i out/concat.txt -c copy out/anim8reel-<jobId>.mp4
    ```
-   Check the joined length with `ffprobe -v error -show_entries format=duration -of csv=p=0 out/video.mp4`
+   Check the joined length with
+   `ffprobe -v error -show_entries format=duration -of csv=p=0 out/anim8reel-<jobId>.mp4`
    before publishing.
 10. 3D runs follow the visual-mode rules: `assets/vendor/three.min.js` only for `3d-roblox`,
     `assets/pixar/scene-*.png` fetched once from our Worker's `POST /generate-image` before the

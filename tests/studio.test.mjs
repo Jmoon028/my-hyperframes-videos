@@ -31,6 +31,41 @@ test("workflow: dispatch trigger takes a required prompt", () => {
   assert.match(inputs, /type: string/);
 });
 
+test("workflow: takes a jobId and an aspect ratio per run", () => {
+  const inputs = workflow.slice(workflow.indexOf("workflow_dispatch:"));
+  assert.match(inputs, /jobId:/);
+  assert.match(inputs, /extendFrom:/);
+  assert.match(inputs, /aspectRatio:/);
+  for (const ratio of ['"9:16"', '"16:9"', '"1:1"']) {
+    assert.ok(inputs.includes(ratio), `aspect ratio ${ratio} is missing from the dispatch inputs`);
+  }
+  // One concurrency lane per job: two people rendering at once do not queue behind each other.
+  assert.match(workflow, /group: generate-video-\$\{\{ inputs\.jobId \|\| github\.run_id \}\}/);
+});
+
+test("workflow: renders to this job's files and publishes this job's tag", () => {
+  const script = stepRun("Start the routine");
+  assert.match(script, /out_file="out\/anim8reel-\$\{JOB_ID\}\.mp4"/);
+  assert.match(script, /last_frame="out\/last_frame-\$\{JOB_ID\}\.png"/);
+  assert.match(script, /release_tag="job-\$\{JOB_ID\}"/);
+  // 1080p long edge 1920, 720p 1280, 1440p 2560 — derived, not hard-coded per shape.
+  assert.match(script, /width=\$\(\(base \* 16 \/ 9\)\)/);
+  assert.match(script, /height=\$\(\(base \* 16 \/ 9\)\)/);
+  for (const base of ["720p) base=720", "1440p) base=1440", "*) base=1080"]) {
+    assert.ok(script.includes(base), `resolution ${base} is not mapped to a canvas`);
+  }
+});
+
+test("workflow: the routine contract carries the per-job paths and the canvas", () => {
+  const start = workflow.indexOf("- name: Start the routine");
+  const nextStep = workflow.indexOf("\n      - name:", start + 1);
+  const section = nextStep === -1 ? workflow.slice(start) : workflow.slice(start, nextStep);
+  assert.match(section, /This job: jobId \$\{JOB_ID\}/);
+  assert.match(section, /data-width\/data-height/);
+  assert.match(section, /out\/anim8reel-<jobId>\.mp4/);
+  assert.match(section, /release tag \$\{release_tag\}/);
+});
+
 test("workflow: authenticates with the MLAI secrets, not a bare value", () => {
   assert.match(workflow, /secrets\.MLAI_API_KEY/);
   assert.match(workflow, /secrets\.MLAI_ROUTINE_ID/);
@@ -95,7 +130,15 @@ test("studio: one prompt box starts a run through the Worker", () => {
   assert.match(app, /placeholder="Describe the video you want to make\.\.\."/);
   assert.match(app, /✨ Generate Video/);
   assert.match(app, /fetch\(api\("\/dispatch"\)/);
-  assert.match(app, /duration: duration, fps: fps, resolution: resolution, mode: mode, style: styleMode/);
+  assert.match(app, /var body = \{/);
+  assert.match(app, /prompt: prompt,/);
+  assert.match(app, /resolution: resolution,/);
+  assert.match(app, /mode: mode,/);
+  assert.match(app, /style: styleMode,/);
+  assert.match(app, /aspectRatio: aspectRatio/);
+  assert.match(app, /jobId: jobId/);
+  assert.match(app, /var jobId = newJobId\(\)/);
+  assert.match(app, /id="seg-aspect"/);
   assert.match(app, /id="seg-style"/);
   for (const value of ["auto", "2d-motion", "3d-roblox", "3d-pixar"]) {
     assert.match(app, new RegExp(`data-value="${value}"`), `the ${value} visual mode pill is missing`);
@@ -149,4 +192,40 @@ test("studio: keeps the player, the releases gallery and the QR support", () => 
   assert.match(app, /assets\/gcash-qr\.png/);
   assert.match(app, /assets\/maya-qr\.png/);
   assert.ok(!/tel:|\+63|09\d{9}/.test(app), "support must stay QR-only: no phone numbers");
+});
+
+test("studio: My History keeps each finished job in localStorage", () => {
+  assert.match(app, /var HISTORY_KEY = "anim8reel_history"/);
+  assert.match(app, /localStorage\.setItem\(HISTORY_KEY, JSON\.stringify\(list\.slice\(0, HISTORY_MAX\)\)\)/);
+  // The stored record carries every field the history card renders.
+  for (const field of ["jobId", "prompt", "style", "aspectRatio", "duration", "videoUrl", "lastFrameUrl", "timestamp"]) {
+    assert.match(app, new RegExp(`^\\s+${field}:`, "m"), `history entries must save ${field}`);
+  }
+  assert.ok(app.includes('"out/anim8reel-" + jobId + ".mp4"'), "the job's video path is not built");
+  assert.ok(app.includes('"out/last_frame-" + jobId + ".png"'), "the job's last frame path is not built");
+});
+
+test("studio: the feed has My History and Community Stories tabs with playable cards", () => {
+  assert.match(app, /role="tablist"/);
+  assert.match(app, /id="tab-history"/);
+  assert.match(app, /id="tab-community"/);
+  assert.match(app, /id="feed-history"/);
+  assert.match(app, /id="feed-community"/);
+  assert.match(app, /My History/);
+  assert.match(app, /Community Stories/);
+  // Community releases render as a <video> card, not a bare link list.
+  assert.match(app, /document\.createElement\("video"\)/);
+  assert.match(app, /document\.createElement\("li"\)/);
+});
+
+test("studio: the aspect pills adapt the player and the canvas", () => {
+  for (const ratio of ['data-value="9:16"', 'data-value="16:9"', 'data-value="1:1"']) {
+    assert.match(app, new RegExp(ratio), `the ${ratio} pill is missing`);
+  }
+  assert.match(app, /--video-aspect/);
+  assert.match(app, /aspect-ratio: var\(--video-aspect\)/);
+  assert.match(app, /panel\.style\.setProperty\("--video-aspect", aspectCss\(aspectRatio\)\)/);
+  assert.match(app, /if \(aspectRatio === "16:9"\) return \{ width: long, height: base \}/);
+  assert.match(app, /if \(aspectRatio === "1:1"\) return \{ width: base, height: base \}/);
+  assert.ok(!app.includes("1440x2560"), "the page speaks 1440p, not raw pixels");
 });

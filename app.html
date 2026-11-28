@@ -257,13 +257,15 @@
         box-shadow: var(--shadow-2);
         position: sticky;
         top: var(--s-4);
+        /* --video-aspect is set by the aspect-ratio pills in the studio script. */
+        --video-aspect: 9 / 16;
       }
 
       .preview video {
         display: block;
         width: 100%;
         max-height: 62vh;
-        aspect-ratio: 9 / 16;
+        aspect-ratio: var(--video-aspect);
         background: #000;
         border-radius: var(--radius-1);
         object-fit: contain;
@@ -287,7 +289,7 @@
 
       .empty-video {
         display: none;
-        aspect-ratio: 9 / 16;
+        aspect-ratio: var(--video-aspect);
         max-height: 62vh;
         border: 1px dashed var(--border);
         border-radius: var(--radius-1);
@@ -698,41 +700,86 @@
         border-color: var(--border-strong);
       }
 
-      .release-list {
+      /* ---------- history + community feed ---------- */
+      .feed-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--s-2);
+        margin-bottom: var(--s-4);
+      }
+      .feed-tabs button {
+        font-family: var(--font-mono);
+        font-size: var(--step--1);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        padding: 0.45rem 0.9rem;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .feed-tabs button[aria-selected="true"] {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      .story-grid {
         list-style: none;
         margin: 0;
         padding: 0;
         display: grid;
         gap: var(--s-3);
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
       }
-      .release {
+      .story {
         display: grid;
-        gap: var(--s-1);
-        padding: var(--s-4);
+        gap: var(--s-2);
+        align-content: start;
+        min-width: 0;
+        padding: var(--s-3);
         border: 1px solid var(--border);
         border-radius: var(--radius-1);
         background: var(--surface-2);
       }
-      .release a {
-        font-weight: 700;
-        font-size: var(--step-1);
+      .story video {
+        width: 100%;
+        max-height: 260px;
+        border-radius: 8px;
+        background: #04060d;
+        aspect-ratio: var(--story-aspect, 9 / 16);
+        object-fit: contain;
+      }
+      .story-title {
+        margin: 0;
+        font-size: var(--step-0);
         font-family: var(--font-display);
-        letter-spacing: 0.03em;
-        text-decoration: none;
+        letter-spacing: 0.02em;
+        overflow-wrap: anywhere;
       }
-      .release a:hover {
-        text-decoration: underline;
-      }
-      .release-meta {
+      .story-meta {
+        margin: 0;
         font-family: var(--font-mono);
         font-size: var(--step--1);
         color: var(--muted);
         font-variant-numeric: tabular-nums;
       }
-      .release-note {
+      .story-prompt {
+        margin: 0;
         font-size: var(--step--1);
         color: var(--muted);
-        white-space: pre-wrap;
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .story-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--s-2);
+      }
+      .story-actions .btn {
+        font-size: var(--step--1);
+        padding: 0.35rem 0.65rem;
       }
 
       .qr-grid {
@@ -855,15 +902,17 @@
     <main id="main">
       <div class="wrap">
         <section class="hero" aria-labelledby="page-title">
-          <p class="eyebrow">1080 × 1920 · release-ready</p>
+          <p class="eyebrow">9:16 · 16:9 · 1:1 · release-ready</p>
           <h1 id="page-title">
             Describe it.<br />
             <span>Watch it render.</span>
           </h1>
           <p>
-            One prompt becomes a vertical 1080 × 1920 HyperFrames video — at least 30 seconds,
-            with voiceover, local GSAP and a caption in <code>out/post.txt</code>. The studio starts
-            the run on GitHub Actions and swaps in the new <code>out/video.mp4</code> when it lands.
+            One prompt becomes a HyperFrames video in the shape you pick — 9:16 vertical,
+            16:9 landscape or 1:1 square — at least 30 seconds, with voiceover, local GSAP and a
+            caption in <code>out/post.txt</code>. Every run gets its own job id and its own release,
+            so two people rendering at once never overwrite each other. The studio swaps in the
+            new render when it lands.
           </p>
         </section>
 
@@ -891,8 +940,8 @@
               </p>
             </div>
             <div class="preview-meta" id="preview-caption">
-              <span>Preview · <strong>out/video.mp4</strong></span>
-              <span>H.264 · 9:16</span>
+              <span>Preview · <strong id="preview-name">out/video.mp4</strong></span>
+              <span id="preview-format">H.264 · 9:16 · 1080 × 1920</span>
             </div>
           </div>
 
@@ -942,6 +991,14 @@
                     <button type="button" data-value="1440p" aria-pressed="false">
                       1440p<span class="pro-tag">Pro</span>
                     </button>
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>Aspect ratio</legend>
+                  <div class="seg" role="group" aria-label="Aspect ratio" id="seg-aspect">
+                    <button type="button" data-value="9:16" aria-pressed="true">9:16 Vertical</button>
+                    <button type="button" data-value="16:9" aria-pressed="false">16:9 Landscape</button>
+                    <button type="button" data-value="1:1" aria-pressed="false">1:1 Square</button>
                   </div>
                 </fieldset>
               </div>
@@ -1049,21 +1106,40 @@
     <dialog id="releases-dialog" aria-labelledby="releases-title">
       <div class="dialog-head">
         <div>
-          <h2 id="releases-title">Video history</h2>
-          <p id="releases-sub">Public releases from Jmoon028/my-hyperframes-videos.</p>
+          <h2 id="releases-title">My history &amp; community stories</h2>
+          <p id="releases-sub">
+            Your own renders on this device, and the public releases from
+            Jmoon028/my-hyperframes-videos.
+          </p>
         </div>
         <button class="icon-btn" type="button" data-close aria-label="Close video history">
           &times;
         </button>
       </div>
       <div class="dialog-body">
-        <p id="releases-status" role="status" aria-live="polite">Loading releases…</p>
-        <ul class="release-list" id="release-list"></ul>
-        <p>
-          <a href="https://github.com/Jmoon028/my-hyperframes-videos/releases"
-            >Open the releases page on GitHub</a
-          >
-        </p>
+        <div class="feed-tabs" role="tablist" aria-label="Video feed">
+          <button type="button" role="tab" id="tab-history" aria-selected="true" aria-controls="feed-history">
+            My History
+          </button>
+          <button type="button" role="tab" id="tab-community" aria-selected="false" aria-controls="feed-community">
+            Community Stories
+          </button>
+        </div>
+        <div id="feed-history" role="tabpanel" aria-labelledby="tab-history">
+          <p id="history-status" role="status" aria-live="polite">
+            No renders saved on this device yet.
+          </p>
+          <ul class="story-grid" id="history-list"></ul>
+        </div>
+        <div id="feed-community" role="tabpanel" aria-labelledby="tab-community" hidden>
+          <p id="releases-status" role="status" aria-live="polite">Loading releases…</p>
+          <ul class="story-grid" id="release-list"></ul>
+          <p>
+            <a href="https://github.com/Jmoon028/my-hyperframes-videos/releases"
+              >Open the releases page on GitHub</a
+            >
+          </p>
+        </div>
       </div>
     </dialog>
 
@@ -1221,6 +1297,15 @@
         var segFps = document.getElementById("seg-fps");
         var segResolution = document.getElementById("seg-resolution");
         var segStyle = document.getElementById("seg-style");
+        var segAspect = document.getElementById("seg-aspect");
+        var previewFormat = document.getElementById("preview-format");
+        var previewName = document.getElementById("preview-name");
+        var historyList = document.getElementById("history-list");
+        var historyStatus = document.getElementById("history-status");
+        var tabHistory = document.getElementById("tab-history");
+        var tabCommunity = document.getElementById("tab-community");
+        var feedHistory = document.getElementById("feed-history");
+        var feedCommunity = document.getElementById("feed-community");
 
         var REPO = "Jmoon028/my-hyperframes-videos";
         // Public proxy that holds the GitHub token (worker/index.js, wrangler.toml).
@@ -1233,8 +1318,15 @@
         var FPS_KEY = "mlai-fps";
         var RESOLUTION_KEY = "mlai-resolution";
         var STYLE_KEY = "mlai-style";
+        var ASPECT_KEY = "mlai-aspect";
         // Mirrors STYLES in worker/index.js and the style input of generate-video.yml.
         var STYLES = ["auto", "2d-motion", "3d-roblox", "3d-pixar"];
+        // Mirrors ASPECT_RATIOS in worker/index.js and the aspectRatio input of the workflow.
+        var ASPECTS = ["9:16", "16:9", "1:1"];
+        var ASPECT_LABEL = { "9:16": "9:16 Vertical", "16:9": "16:9 Landscape", "1:1": "1:1 Square" };
+        // Every finished render this device made, newest first.
+        var HISTORY_KEY = "anim8reel_history";
+        var HISTORY_MAX = 30;
         var POLL_MS = 10000;
         var POLL_LIMIT_MS = 45 * 60 * 1000;
         var GEN_LIMIT = 3;
@@ -1244,6 +1336,9 @@
         var fps = 30;
         var resolution = "1080p";
         var styleMode = "auto";
+        var aspectRatio = "9:16";
+        var pendingJob = null;
+        var extendSource = "";
         var quota = null;
         var extendRemaining = EXTEND_LIMIT;
         var generateRemaining = GEN_LIMIT;
@@ -1290,6 +1385,207 @@
 
         function api(pathname) {
           return workerBase() + pathname;
+        }
+
+        // ---- canvas shape: index.html gets data-width/data-height, the player its ratio ----
+        function canvasSize() {
+          var base = resolution === "1440p" ? 1440 : resolution === "720p" ? 720 : 1080;
+          var long = Math.round((base * 16) / 9);
+          if (aspectRatio === "16:9") return { width: long, height: base };
+          if (aspectRatio === "1:1") return { width: base, height: base };
+          return { width: base, height: long };
+        }
+
+        function aspectCss(value) {
+          return value === "16:9" ? "16 / 9" : value === "1:1" ? "1 / 1" : "9 / 16";
+        }
+
+        function markAspect() {
+          if (!segAspect) return;
+          Array.prototype.forEach.call(segAspect.querySelectorAll("button"), function (btn) {
+            btn.setAttribute("aria-pressed", btn.getAttribute("data-value") === aspectRatio ? "true" : "false");
+          });
+        }
+
+        function applyAspect(value, remember) {
+          aspectRatio = ASPECTS.indexOf(value) === -1 ? "9:16" : value;
+          var size = canvasSize();
+          var panel = document.querySelector(".preview");
+          if (panel) panel.style.setProperty("--video-aspect", aspectCss(aspectRatio));
+          if (previewFormat) previewFormat.textContent = "H.264 · " + aspectRatio + " · " + size.width + " × " + size.height;
+          markAspect();
+          if (remember) writeLocal(ASPECT_KEY, aspectRatio);
+        }
+
+        // Swaps the studio player onto one render and follows its shape.
+        function playVideo(url, jobId) {
+          emptyPanel.classList.remove("is-shown");
+          video.hidden = false;
+          video.src = url;
+          video.load();
+          if (previewName) previewName.textContent = jobId ? jobPaths(jobId).video : url;
+        }
+
+        // ---- job ids: one per click, so two people never share a file or a release ----
+        function newJobId() {
+          return Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+        }
+
+        function jobPaths(jobId) {
+          return {
+            video: "out/anim8reel-" + jobId + ".mp4",
+            lastFrame: "out/last_frame-" + jobId + ".png",
+            tag: "job-" + jobId,
+          };
+        }
+
+        // ---- My History (localStorage.anim8reel_history) ----
+        function readHistory() {
+          var raw = readLocal(HISTORY_KEY, "");
+          if (!raw) return [];
+          try {
+            var list = JSON.parse(raw);
+            if (!Array.isArray(list)) return [];
+            return list.filter(function (item) {
+              return item && typeof item.jobId === "string" && typeof item.videoUrl === "string";
+            });
+          } catch (err) {
+            return [];
+          }
+        }
+
+        function writeHistory(list) {
+          try {
+            localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, HISTORY_MAX)));
+          } catch (err) {
+            /* private mode: history lasts for this page view only */
+          }
+        }
+
+        function recordHistory(entry) {
+          var list = readHistory().filter(function (item) {
+            return item.jobId !== entry.jobId;
+          });
+          list.unshift(entry);
+          writeHistory(list);
+          renderHistory();
+        }
+
+        function formatWhen(iso) {
+          var when = new Date(iso);
+          if (isNaN(when.getTime())) return "";
+          return when.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+        }
+
+        function storyCard(opts) {
+          var li = document.createElement("li");
+          li.className = "story";
+          li.setAttribute("data-job-id", opts.jobId);
+
+          var player = document.createElement("video");
+          player.src = opts.videoUrl;
+          player.controls = true;
+          player.preload = "metadata";
+          player.playsInline = true;
+          player.setAttribute("aria-label", opts.title);
+          player.style.setProperty("--story-aspect", aspectCss(opts.aspectRatio));
+          player.addEventListener("error", function () {
+            player.removeAttribute("controls");
+            player.style.display = "none";
+          });
+          li.appendChild(player);
+
+          var title = document.createElement("h3");
+          title.className = "story-title";
+          title.textContent = opts.title;
+          li.appendChild(title);
+
+          var meta = document.createElement("p");
+          meta.className = "story-meta";
+          meta.textContent = [opts.aspectRatio, opts.duration ? opts.duration + "s" : "", opts.when || ""]
+            .filter(Boolean)
+            .join(" · ");
+          li.appendChild(meta);
+
+          if (opts.prompt) {
+            var prompt = document.createElement("p");
+            prompt.className = "story-prompt";
+            prompt.textContent = opts.prompt;
+            li.appendChild(prompt);
+            title.title = opts.prompt;
+          }
+
+          var actions = document.createElement("div");
+          actions.className = "story-actions";
+
+          var replay = document.createElement("button");
+          replay.type = "button";
+          replay.className = "btn btn--ghost";
+          replay.textContent = "▶ Replay";
+          replay.addEventListener("click", function () {
+            applyAspect(opts.aspectRatio);
+            playVideo(opts.videoUrl, opts.jobId);
+            closeDialog(releasesDialog);
+          });
+          actions.appendChild(replay);
+
+          var download = document.createElement("a");
+          download.className = "btn btn--ghost";
+          download.textContent = "⬇ Download";
+          download.href = opts.videoUrl;
+          download.download = "anim8reel-" + opts.jobId + ".mp4";
+          actions.appendChild(download);
+
+          if (opts.onExtend) {
+            var extend = document.createElement("button");
+            extend.type = "button";
+            extend.className = "btn btn--ghost";
+            extend.textContent = "➕ Extend";
+            extend.addEventListener("click", function () {
+              closeDialog(releasesDialog);
+              opts.onExtend();
+            });
+            actions.appendChild(extend);
+          }
+
+          li.appendChild(actions);
+          return li;
+        }
+
+        function renderHistory() {
+          if (!historyList) return;
+          var list = readHistory();
+          historyList.textContent = "";
+          if (historyStatus) {
+            historyStatus.textContent = list.length
+              ? list.length + (list.length === 1 ? " render saved" : " renders saved") + " on this device."
+              : "No renders saved on this device yet.";
+            historyStatus.hidden = list.length > 0;
+          }
+          list.forEach(function (item) {
+            historyList.appendChild(
+              storyCard({
+                jobId: item.jobId,
+                title: item.prompt ? item.prompt.slice(0, 48) : jobPaths(item.jobId).tag,
+                prompt: item.prompt,
+                aspectRatio: item.aspectRatio || "9:16",
+                duration: item.duration,
+                when: formatWhen(item.timestamp),
+                videoUrl: item.videoUrl,
+                onExtend: function () {
+                  extendSource = item.jobId;
+                  promptBox.value = item.prompt || promptBox.value;
+                  applyAspect(item.aspectRatio || "9:16", true);
+                  if ([30, 45, 60].indexOf(Number(item.duration)) !== -1) {
+                    duration = Number(item.duration);
+                    writeLocal(DURATION_KEY, String(duration));
+                    markSeg(segDuration, duration);
+                  }
+                  send("extend");
+                },
+              })
+            );
+          });
         }
 
         function closeDialog(dlg) {
@@ -1489,6 +1785,24 @@
           });
         }
 
+        // Canvas shape is free in every tier: Pro changes the pixel count, not the ratio.
+        if (segAspect) {
+          segAspect.addEventListener("click", function (event) {
+            var btn = event.target.closest("button");
+            if (!btn) return;
+            var value = btn.dataset.value;
+            if (ASPECTS.indexOf(value) === -1) return;
+            applyAspect(value, true);
+          });
+        }
+
+        // A resolution change moves the pixel count the format label shows.
+        if (segResolution) {
+          segResolution.addEventListener("click", function () {
+            applyAspect(aspectRatio);
+          });
+        }
+
         function jsonResponse(r) {
           return r
             .json()
@@ -1631,18 +1945,38 @@
           }
           promptHint.textContent =
             mode === "extend"
-              ? "Extend keeps the last video and appends the scenes you describe."
-              : "Every run renders " + resolution + ", at least 30 seconds, with voiceover, then opens a GitHub Release.";
+              ? "Extend keeps the source video and appends the scenes you describe."
+              : "Every run renders " + resolution + " in " + aspectRatio + ", at least 30 seconds, with voiceover, then opens its own GitHub Release.";
 
           setBusy(true);
-          setStatus("running", mode === "extend" ? "Adding scenes to the last video…" : "Starting the run…");
+          setStatus("running", mode === "extend" ? "Adding scenes to the video…" : "Starting the run…");
 
-          var body = { prompt: prompt, duration: duration, fps: fps, resolution: resolution, mode: mode, style: styleMode };
+          // One job id per click: this run's mp4, last frame and release are its own.
+          var jobId = newJobId();
+          pendingJob = {
+            jobId: jobId,
+            prompt: prompt,
+            style: styleMode,
+            aspectRatio: aspectRatio,
+            duration: duration,
+          };
+
+          var body = {
+            prompt: prompt,
+            duration: duration,
+            fps: fps,
+            resolution: resolution,
+            mode: mode,
+            style: styleMode,
+            aspectRatio: aspectRatio,
+            jobId: jobId,
+            extendFrom: mode === "extend" ? extendSource : "",
+          };
           if (proCode()) body.proCode = proCode();
 
           var headers = {
             "Content-Type": "application/json",
-            "Idempotency-Key": "studio-" + mode + "-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8)
+            "Idempotency-Key": "studio-" + jobId,
           };
 
           fetch(api("/dispatch"), { method: "POST", headers: headers, body: JSON.stringify(body) })
@@ -1725,8 +2059,8 @@
               if (run.status === "completed") {
                 stopPolling();
                 if (run.conclusion === "success") {
-                  setStatus("done", "Run finished — loading the new render.", "Release history refreshes too.");
-                  reloadVideo();
+                  setStatus("done", "Run finished — loading the new render.", "Saved to My History on this device.");
+                  completeJob(pendingJob);
                   releasesLoaded = false;
                 } else {
                   setStatus("error", "Run " + run.conclusion + ".", "Details: " + run.htmlUrl);
@@ -1747,6 +2081,58 @@
             });
         }
 
+        // The run succeeded: the agent pushed out/anim8reel-<jobId>.mp4 and published tag
+        // job-<jobId>. Prefer the release asset (works when the commit lags) and keep the
+        // repo path as the fallback, then save the job to My History.
+        function completeJob(job) {
+          if (!job) {
+            reloadVideo();
+            return;
+          }
+          var paths = jobPaths(job.jobId);
+          applyAspect(job.aspectRatio);
+          lookupReleaseAsset(paths.tag, ".mp4")
+            .then(function (mp4) {
+              var frame = paths.lastFrame;
+              playVideo(mp4 || paths.video + "?t=" + Date.now(), job.jobId);
+              recordHistory({
+                jobId: job.jobId,
+                prompt: job.prompt,
+                style: job.style,
+                aspectRatio: job.aspectRatio,
+                duration: job.duration,
+                videoUrl: mp4 || paths.video,
+                lastFrameUrl: frame,
+                timestamp: new Date().toISOString(),
+              });
+            })
+            .catch(function () {
+              playVideo(paths.video + "?t=" + Date.now(), job.jobId);
+            });
+        }
+
+        function lookupReleaseAsset(tag, suffix) {
+          return fetch(api("/releases"))
+            .then(jsonResponse)
+            .then(function (res) {
+              if (!res.ok || !res.payload) return "";
+              var list = res.payload.releases || res.payload || [];
+              if (!Array.isArray(list)) return "";
+              for (var i = 0; i < list.length; i += 1) {
+                var rel = list[i];
+                if ((rel.tagName || rel.tag_name) !== tag) continue;
+                var assets = rel.assets || [];
+                for (var j = 0; j < assets.length; j += 1) {
+                  var name = assets[j].name || "";
+                  if (name.slice(-suffix.length) === suffix) {
+                    return assets[j].downloadUrl || assets[j].browser_download_url || "";
+                  }
+                }
+              }
+              return "";
+            });
+        }
+
         function reloadVideo() {
           emptyPanel.classList.remove("is-shown");
           video.hidden = false;
@@ -1759,6 +2145,11 @@
         });
 
         extendBtn.addEventListener("click", function () {
+          // Extend continues your newest render unless a history card picked an older one.
+          if (!extendSource) {
+            var last = readHistory()[0];
+            if (last) extendSource = last.jobId;
+          }
           send("extend");
         });
 
@@ -1804,7 +2195,7 @@
           btn.addEventListener("click", function () {
             var dlg = document.getElementById(btn.dataset.open);
             if (!dlg) return;
-            if (btn.dataset.open === "releases-dialog") loadReleases();
+            if (btn.dataset.open === "releases-dialog") showFeed("history");
             if (dlg.id === "support-dialog") {
               openSupport();
               return;
@@ -1824,40 +2215,60 @@
           });
         });
 
-        // ---- releases ----
+        // ---- community stories: public releases as playable cards ----
         var status = document.getElementById("releases-status");
         var list = document.getElementById("release-list");
 
-        function releaseItem(rel) {
-          var li = document.createElement("li");
-          li.className = "release";
+        function releaseAspect(rel) {
+          var text = (rel.name || "") + " " + (rel.body || "");
+          if (/\b16:9\b|landscape/i.test(text)) return "16:9";
+          if (/\b1:1\b|square/i.test(text)) return "1:1";
+          return "9:16";
+        }
 
-          var htmlUrl = rel.htmlUrl || rel.html_url;
-          var tag = rel.tagName || rel.tag_name;
-          var published = rel.publishedAt || rel.published_at;
-
-          var a = document.createElement("a");
-          a.href = htmlUrl;
-          a.textContent = rel.name || tag;
-          li.appendChild(a);
-
-          var meta = document.createElement("span");
-          meta.className = "release-meta";
-          var when = published ? new Date(published).toLocaleDateString() : "unpublished";
-          var size = 0;
+        function releaseVideoUrl(rel) {
+          var found = "";
           (rel.assets || []).forEach(function (asset) {
-            size += asset.size || 0;
+            if (!found && /\.mp4$/i.test(asset.name || "")) found = asset.downloadUrl || asset.browser_download_url || "";
           });
-          meta.textContent = tag + " · " + when + (size ? " · " + (size / 1048576).toFixed(1) + " MB" : "");
-          li.appendChild(meta);
+          return found;
+        }
 
-          if (rel.body) {
-            var note = document.createElement("span");
-            note.className = "release-note";
-            note.textContent = rel.body.slice(0, 180);
-            li.appendChild(note);
+        function releaseJobId(rel) {
+          var tag = rel.tagName || rel.tag_name || "";
+          return tag.indexOf("job-") === 0 ? tag.slice(4) : tag;
+        }
+
+        function releaseItem(rel) {
+          var tag = rel.tagName || rel.tag_name || "";
+          var published = rel.publishedAt || rel.published_at;
+          var videoUrl = releaseVideoUrl(rel);
+          var jobId = releaseJobId(rel);
+          var title = (rel.name || tag || "Community render").replace(/\s*·\s*\d+s$/, "");
+          var body = (rel.body || "").trim();
+
+          var card = storyCard({
+            jobId: jobId || tag,
+            title: title,
+            prompt: body.split("\n")[0] ? body.split("\n")[0].slice(0, 140) : "",
+            aspectRatio: releaseAspect(rel),
+            when: published ? formatWhen(published) : "",
+            // Without an mp4 asset the card still links out instead of playing.
+            videoUrl: videoUrl || "about:blank",
+          });
+
+          if (!videoUrl) {
+            var player = card.querySelector("video");
+            if (player) player.remove();
+            var link = document.createElement("a");
+            link.className = "btn btn--ghost";
+            link.href = rel.htmlUrl || rel.html_url || "";
+            link.textContent = "Open on GitHub";
+            var actions = card.querySelector(".story-actions");
+            if (actions) actions.appendChild(link);
           }
-          return li;
+          card.setAttribute("data-release-tag", tag);
+          return card;
         }
 
         function fetchReleases(url) {
@@ -1883,10 +2294,10 @@
             .then(function (rels) {
               list.textContent = "";
               if (!rels.length) {
-                status.textContent = "No releases yet. Publish the first one with gh release create.";
+                status.textContent = "No community releases yet. Publish the first one with gh release create.";
                 return;
               }
-              status.textContent = rels.length + " release" + (rels.length === 1 ? "" : "s") + " found.";
+              status.textContent = rels.length + " public release" + (rels.length === 1 ? "" : "s") + " — tap a card to play it.";
               rels.forEach(function (rel) {
                 list.appendChild(releaseItem(rel));
               });
@@ -1896,6 +2307,28 @@
               status.textContent =
                 "Could not reach the GitHub API from this browser. Open the releases page instead.";
             });
+        }
+
+        // ---- feed tabs ----
+        function showFeed(which) {
+          var onHistory = which === "history";
+          if (tabHistory) tabHistory.setAttribute("aria-selected", onHistory ? "true" : "false");
+          if (tabCommunity) tabCommunity.setAttribute("aria-selected", onHistory ? "false" : "true");
+          if (feedHistory) feedHistory.hidden = !onHistory;
+          if (feedCommunity) feedCommunity.hidden = onHistory;
+          if (onHistory) renderHistory();
+          else loadReleases();
+        }
+
+        if (tabHistory) {
+          tabHistory.addEventListener("click", function () {
+            showFeed("history");
+          });
+        }
+        if (tabCommunity) {
+          tabCommunity.addEventListener("click", function () {
+            showFeed("community");
+          });
         }
 
         // ---- support QR fallbacks ----
@@ -1924,10 +2357,13 @@
           if (resolution === "1440p") resolution = "1080p";
         }
         styleMode = STYLES.indexOf(readLocal(STYLE_KEY, "auto")) === -1 ? "auto" : readLocal(STYLE_KEY, "auto");
+        aspectRatio = ASPECTS.indexOf(readLocal(ASPECT_KEY, "9:16")) === -1 ? "9:16" : readLocal(ASPECT_KEY, "9:16");
         markSeg(segDuration, duration);
         markSeg(segFps, fps);
         markSeg(segResolution, resolution);
         markSeg(segStyle, styleMode);
+        applyAspect(aspectRatio);
+        renderHistory();
         renderPlan();
         renderActions();
         tickCountdown();

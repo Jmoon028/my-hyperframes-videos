@@ -1,9 +1,11 @@
 name: Generate video
 
-# Dispatched by app.html ("Generate Video") or by hand from the Actions tab.
+# Dispatched by app.html ("Generate Video" / "Extend") or by hand from the Actions tab.
 # Starts an ML AI Code routine (API trigger) that works on this repository with
-# the prompt below and follows AGENTS.md: local GSAP, 30s+ vertical render,
-# out/video.mp4, out/post.txt, gh release create.
+# the prompt below and follows AGENTS.md: local GSAP, 30s+ render, a per-job
+# out/anim8reel-<jobId>.mp4, out/post.txt and gh release create on tag job-<jobId>.
+# Every dispatch carries its own jobId and canvas shape, so two people rendering at
+# the same time never write over each other's video, last frame or release.
 
 on:
   workflow_dispatch:
@@ -46,13 +48,43 @@ on:
         options:
           - "generate"
           - "extend"
+      style:
+        description: "Visual mode: auto, 2D motion, 3D Roblox/CGI or 3D Pixar Art"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - "auto"
+          - "2d-motion"
+          - "3d-roblox"
+          - "3d-pixar"
+      aspectRatio:
+        description: "Canvas shape: 9:16 vertical, 16:9 landscape or 1:1 square"
+        required: false
+        default: "9:16"
+        type: choice
+        options:
+          - "9:16"
+          - "16:9"
+          - "1:1"
+      jobId:
+        description: "Unique job id from the studio (letters, digits, _ and -; blank = one is made here)"
+        required: false
+        default: ""
+        type: string
+      extendFrom:
+        description: "Extend mode only: the jobId whose anim8reel-<jobId>.mp4 this continues"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
   actions: read
 
+# One lane per job, not one lane for everyone: separate jobs run at the same time.
 concurrency:
-  group: generate-video
+  group: generate-video-${{ inputs.jobId || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -68,6 +100,9 @@ jobs:
           FPS: ${{ inputs.fps }}
           RESOLUTION: ${{ inputs.resolution }}
           MODE: ${{ inputs.mode }}
+          STYLE: ${{ inputs.style }}
+          ASPECT: ${{ inputs.aspectRatio }}
+          JOB_ID: ${{ inputs.jobId }}
           MLAI_API_KEY: ${{ secrets.MLAI_API_KEY }}
           MLAI_ROUTINE_ID: ${{ secrets.MLAI_ROUTINE_ID }}
         run: |
@@ -108,6 +143,25 @@ jobs:
               exit 1
               ;;
           esac
+          case "${STYLE:-auto}" in
+            auto | 2d-motion | 3d-roblox | 3d-pixar) ;;
+            *)
+              echo "::error::Visual mode must be auto, 2d-motion, 3d-roblox or 3d-pixar (got ${STYLE})."
+              exit 1
+              ;;
+          esac
+          case "${ASPECT:-9:16}" in
+            9:16 | 16:9 | 1:1) ;;
+            *)
+              echo "::error::Aspect ratio must be 9:16, 16:9 or 1:1 (got ${ASPECT})."
+              exit 1
+              ;;
+          esac
+          JOB_ID="${JOB_ID:-$(date -u +%Y%m%d%H%M%S)-${RANDOM}}"
+          if ! printf '%s' "$JOB_ID" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$'; then
+            echo "::error::jobId may only use letters, digits, _ and - (64 characters at most), got '${JOB_ID}'."
+            exit 1
+          fi
           if [ -z "${MLAI_API_KEY:-}" ]; then
             echo "::error::Add the MLAI_API_KEY repository secret (Settings > Secrets and variables > Actions). Create the key in ML AI Code under Settings > API keys."
             exit 1
@@ -135,35 +189,75 @@ jobs:
           FPS: ${{ inputs.fps }}
           RESOLUTION: ${{ inputs.resolution }}
           MODE: ${{ inputs.mode }}
+          STYLE: ${{ inputs.style }}
+          ASPECT: ${{ inputs.aspectRatio }}
+          JOB_ID: ${{ inputs.jobId }}
+          EXTEND_FROM: ${{ inputs.extendFrom }}
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          IDEMPOTENCY_KEY: mlai-${{ github.run_id }}
+          IDEMPOTENCY_KEY: mlai-${{ inputs.jobId || github.run_id }}-${{ github.run_id }}
           CONTRACT: |
             Repository: this ML AI Code project is a checkout of the GitHub repo below.
             Follow AGENTS.md and CLAUDE.md exactly: GSAP only from assets/vendor/gsap.min.js
-            (never a CDN), every video at least 30 seconds and 9:16 vertical, social copy in
-            out/post.txt, render to out/video.mp4 at the resolution named below, then publish
-            with gh release create on Jmoon028/my-hyperframes-videos. Commit and push the
-            render to main so the app picks it up.
-            After every render extract the last frame:
-            ffmpeg -y -sseof -0.1 -i out/video.mp4 -frames:v 1 out/last_frame.png
-            and commit out/last_frame.png. In extend mode start from the existing
-            out/video.mp4 plus out/last_frame.png, render the new scenes with the same
-            codec, size and frame rate, and stitch them with the FFmpeg concat demuxer
+            (never a CDN), every video at least 30 seconds, social copy in out/post.txt,
+            render at the canvas size named below, then publish with gh release create on
+            Jmoon028/my-hyperframes-videos. Commit and push the render to main so the app
+            picks it up.
+            Each request is its own job: render to the job's anim8reel-<jobId>.mp4 and
+            extract the last frame to that job's last_frame-<jobId>.png
+            (ffmpeg -y -sseof -0.1 -i out/anim8reel-<jobId>.mp4 -frames:v 1 out/last_frame-<jobId>.png),
+            then publish that job's release tag. Leave other jobs' files alone; only
+            refresh out/video.mp4 as a copy of this render so the studio player keeps a
+            latest cut. Never overwrite another job's anim8reel-*.mp4 or release.
+            Set the canvas on index.html with data-width and data-height for the aspect
+            ratio named below (9:16 = 1080x1920, 16:9 = 1920x1080, 1:1 = 1080x1080; use
+            1440x2560, 2560x1440 or 1440x1440 when the resolution is 1440p).
+            In extend mode start from the source job's anim8reel-<sourceJobId>.mp4 plus its
+            last frame, render the new scenes with the same codec, size and frame rate, and
+            stitch them with the FFmpeg concat demuxer
             (ffmpeg -f concat -safe 0 -i list.txt -c copy) so the result stays one file.
         run: |
           set -uo pipefail
+          JOB_ID="${JOB_ID:-$(date -u +%Y%m%d%H%M%S)-${RANDOM}}"
+          case "${ASPECT:-9:16}" in
+            9:16 | 16:9 | 1:1) ;;
+            *) echo "::error::Aspect ratio must be 9:16, 16:9 or 1:1 (got ${ASPECT})."; exit 1 ;;
+          esac
           case "${RESOLUTION:-1080p}" in
-            720p) size="720x1280" ;;
-            1440p) size="1440x2560" ;;
-            *) size="1080x1920" ;;
+            720p) base=720 ;;
+            1440p) base=1440 ;;
+            *) base=1080 ;;
+          esac
+          case "${ASPECT:-9:16}" in
+            16:9)
+              width=$((base * 16 / 9))
+              height=$base
+              ;;
+            1:1)
+              width=$base
+              height=$base
+              ;;
+            *)
+              width=$base
+              height=$((base * 16 / 9))
+              ;;
+          esac
+          size="${width}x${height}"
+          out_file="out/anim8reel-${JOB_ID}.mp4"
+          last_frame="out/last_frame-${JOB_ID}.png"
+          release_tag="job-${JOB_ID}"
+          contract="${CONTRACT}"$'\n'"This job: jobId ${JOB_ID}. Render ${out_file}, last frame ${last_frame}, release tag ${release_tag}, canvas ${width}x${height} (${ASPECT:-9:16}) on index.html data-width/data-height."
+          case "${MODE:-generate}" in
+            extend)
+              contract="${contract}"$'\n'"Continue from job ${EXTEND_FROM:-the latest out/anim8reel-*.mp4}: use its render and its last_frame-${EXTEND_FROM:-<jobId>}.png as the starting point."
+              ;;
           esac
           body=$(jq -n \
             --arg prompt "$PROMPT" \
-            --arg contract "$CONTRACT" \
+            --arg contract "$contract" \
             --arg repo "$REPO" \
             --arg run_url "$RUN_URL" \
-            --arg spec "Length: ${DURATION:-30} seconds. Frame rate: ${FPS:-30} fps. Resolution: ${RESOLUTION:-1080p} (${size}). Mode: ${MODE:-generate}$([ "${MODE:-generate}" = extend ] && echo ' — append the new scenes to the existing out/video.mp4 with the concat demuxer instead of starting over')." \
+            --arg spec "Job id: ${JOB_ID}. Length: ${DURATION:-30} seconds. Frame rate: ${FPS:-30} fps. Resolution: ${RESOLUTION:-1080p} (${size}, aspect ${ASPECT:-9:16}). Mode: ${MODE:-generate}$([ "${MODE:-generate}" = extend ] && echo ' — append the new scenes to the source job render with the concat demuxer instead of starting over'). Visual mode: ${STYLE:-auto} (follow the AGENTS.md 'Visual modes' rules for it: 3d-roblox builds real-time WebGL with assets/vendor/three.min.js and walking blocky characters, 3d-pixar generates 5-6 stills with the Worker's POST /generate-image before rendering; both time their motion to assets/narration_words.json). Output: ${out_file}. Last frame: ${last_frame}. Release tag: ${release_tag}. Canvas: ${width}x${height}." \
             '{input: ("Video request: " + $prompt + "\n" + $spec + "\n\n" + $contract + "\nGitHub repo: " + $repo + "\nStarted by: " + $run_url)}')
 
           code=$(curl -sS --max-time 60 \
@@ -196,6 +290,8 @@ jobs:
                 echo "- Routine state: \`${state}\`"
                 echo "- Routine run id: \`${run_id:-n/a}\`"
                 echo "- Job id: \`${job_id:-n/a}\`"
+                echo "- Studio job: \`${JOB_ID}\` → ${out_file}, release \`${release_tag}\`"
+                echo "- Canvas: ${width}x${height} (${ASPECT:-9:16})"
                 echo "- Prompt: ${PROMPT}"
                 echo ""
                 echo "The agent works on this repo on its own computer, then commits the render and opens the release."

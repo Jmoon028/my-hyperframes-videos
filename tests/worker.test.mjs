@@ -170,6 +170,11 @@ test("dispatch: rejects bad input at the boundary with a structured error", asyn
     { send: { prompt: "ok", resolution: "800x600" }, code: "invalid_resolution" },
     { send: { prompt: "ok", mode: "delete" }, code: "invalid_mode" },
     { send: { prompt: "ok", style: "vr" }, code: "invalid_style" },
+    { send: { prompt: "ok", aspectRatio: "4:3" }, code: "invalid_aspect_ratio" },
+    { send: { prompt: "ok", aspectRatio: 16 / 9 }, code: "invalid_aspect_ratio" },
+    { send: { prompt: "ok", jobId: "bad id!" }, code: "invalid_jobId" },
+    { send: { prompt: "ok", jobId: 123 }, code: "invalid_jobId" },
+    { send: { prompt: "ok", extendFrom: "../etc/passwd" }, code: "invalid_extendFrom" },
     { send: { prompt: "ok", nope: true }, code: "unknown_field" },
   ];
   for (const c of cases) {
@@ -184,11 +189,24 @@ test("dispatch: rejects bad input at the boundary with a structured error", asyn
 
 test("dispatch: a free run reaches GitHub with the chosen options", async () => {
   const { env } = makeEnv();
-  const res = await post({ prompt: "  Neon deep-sea promo ", duration: 45, fps: 30, resolution: "1080p", mode: "generate" }, { env });
+  const res = await post(
+    {
+      prompt: "  Neon deep-sea promo ",
+      duration: 45,
+      fps: 30,
+      resolution: "1080p",
+      mode: "generate",
+      aspectRatio: "16:9",
+      jobId: "job-abc123",
+    },
+    { env }
+  );
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.ok, true);
   assert.equal(body.pro, false);
+  assert.equal(body.jobId, "job-abc123");
+  assert.equal(body.aspectRatio, "16:9");
   assert.equal(body.quota.generations.remaining, 2);
   assert.equal(body.quota.extends.remaining, 3);
 
@@ -204,6 +222,9 @@ test("dispatch: a free run reaches GitHub with the chosen options", async () => 
     resolution: "1080p",
     mode: "generate",
     style: "auto",
+    aspectRatio: "16:9",
+    jobId: "job-abc123",
+    extendFrom: "",
   });
 });
 
@@ -424,6 +445,36 @@ test("dispatch: the visual mode is validated and passed to the workflow", async 
   assert.equal(body.style, "3d-roblox");
   const sent = JSON.parse(calls.find((call) => call.path.endsWith("/dispatches")).body);
   assert.equal(sent.inputs.style, "3d-roblox");
+});
+
+test("dispatch: aspect ratio, jobId and extendFrom reach the workflow", async () => {
+  const { env } = makeEnv();
+  const res = await post(
+    { prompt: "Square finance short", aspectRatio: "1:1", jobId: "1750000000000-ab12", mode: "extend", extendFrom: "1749000000000-zz99" },
+    { env }
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.jobId, "1750000000000-ab12");
+  assert.equal(body.aspectRatio, "1:1");
+  assert.equal(body.extendFrom, "1749000000000-zz99");
+  const sent = JSON.parse(calls.find((call) => call.path.endsWith("/dispatches")).body);
+  assert.equal(sent.inputs.aspectRatio, "1:1");
+  assert.equal(sent.inputs.jobId, "1750000000000-ab12");
+  assert.equal(sent.inputs.extendFrom, "1749000000000-zz99");
+});
+
+test("dispatch: each request without a jobId gets its own, so renders never collide", async () => {
+  const { env } = makeEnv();
+  const first = await (await post({ prompt: "One" }, { env })).json();
+  const second = await (await post({ prompt: "Two" }, { env })).json();
+  assert.match(first.jobId, /^\d+-[a-z0-9]{1,4}$/);
+  assert.match(second.jobId, /^\d+-[a-z0-9]{1,4}$/);
+  assert.notEqual(first.jobId, second.jobId, "two runs must never share a job id");
+  const ids = calls
+    .filter((call) => call.path.endsWith("/dispatches"))
+    .map((call) => JSON.parse(call.body).inputs.jobId);
+  assert.deepEqual(ids, [first.jobId, second.jobId]);
 });
 
 test("generate-image: validates the body before the model runs", async () => {

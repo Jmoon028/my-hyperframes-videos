@@ -17,6 +17,12 @@ const PRO_FRAME_RATE = 60;
 const MODES = ["generate", "extend"];
 // Visual modes (AGENTS.md "Visual modes"): the Worker only passes the choice on.
 const STYLES = ["auto", "2d-motion", "3d-roblox", "3d-pixar"];
+// Canvas shapes. The workflow turns these into data-width/data-height on index.html.
+const ASPECT_RATIOS = ["9:16", "16:9", "1:1"];
+const DEFAULT_ASPECT_RATIO = "9:16";
+// A job id names the render, its last frame and the release tag, so it is restricted
+// to what both a git tag and a file name accept.
+const JOB_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 const GEN_LIMIT = 3;
 const GEN_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -198,9 +204,29 @@ const FIELD_TYPES = {
   resolution: "string",
   mode: "string",
   style: "string",
+  aspectRatio: "string",
+  jobId: "string",
+  extendFrom: "string",
   proCode: "string",
   dryRun: "boolean",
 };
+
+// Every dispatch gets its own job id, so two people rendering at the same moment
+// never write the same file, the same last frame or the same release tag.
+function newJobId() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function readJobId(raw, label) {
+  if (raw === undefined) return { value: "" };
+  if (typeof raw !== "string") return { error: fail(400, `invalid_${label}`, `Send ${label} as a string.`) };
+  const value = raw.trim();
+  if (!value) return { value: "" };
+  if (!JOB_ID_PATTERN.test(value)) {
+    return { error: fail(400, `invalid_${label}`, `${label} may only use letters, digits, _ and - (64 characters at most).`) };
+  }
+  return { value };
+}
 
 function readBody(body) {
   const unknown = Object.keys(body).filter((key) => !(key in FIELD_TYPES));
@@ -233,9 +259,32 @@ function readBody(body) {
   if (!STYLES.includes(style)) {
     return { error: fail(400, "invalid_style", "Visual mode must be auto, 2d-motion, 3d-roblox or 3d-pixar.", { allowed: STYLES }) };
   }
+  const aspectRatio = body.aspectRatio === undefined ? DEFAULT_ASPECT_RATIO : body.aspectRatio;
+  if (!ASPECT_RATIOS.includes(aspectRatio)) {
+    return { error: fail(400, "invalid_aspect_ratio", 'Aspect ratio must be "9:16", "16:9" or "1:1".', { allowed: ASPECT_RATIOS }) };
+  }
+  const jobId = readJobId(body.jobId, "jobId");
+  if (jobId.error) return { error: jobId.error };
+  const extendFrom = readJobId(body.extendFrom, "extendFrom");
+  if (extendFrom.error) return { error: extendFrom.error };
   const proCode = typeof body.proCode === "string" ? body.proCode.trim() : "";
   if (proCode.length > 200) return { error: fail(400, "invalid_pro_code", "That code is not valid.") };
-  return { value: { prompt, duration, fps, resolution, mode, style, proCode, dryRun } };
+  return {
+    value: {
+      prompt,
+      duration,
+      fps,
+      resolution,
+      mode,
+      style,
+      aspectRatio,
+      // A caller that sends no job id still gets a unique video: the Worker mints one.
+      jobId: jobId.value || newJobId(),
+      extendFrom: extendFrom.value,
+      proCode,
+      dryRun,
+    },
+  };
 }
 
 function proCodes(env) {
@@ -370,6 +419,9 @@ async function handleDispatch(request, env) {
         resolution: value.resolution,
         mode: value.mode,
         style: value.style,
+        aspectRatio: value.aspectRatio,
+        jobId: value.jobId,
+        extendFrom: value.extendFrom,
       },
     }),
   });
@@ -393,17 +445,30 @@ async function handleDispatch(request, env) {
   const payload = {
     ok: true,
     requestId: reqId,
+    jobId: value.jobId,
     mode: value.mode,
     duration: value.duration,
     fps: value.fps,
     resolution: value.resolution,
     style: value.style,
+    aspectRatio: value.aspectRatio,
+    extendFrom: value.extendFrom,
     pro,
     dispatchedAt: new Date().toISOString(),
     quota,
   };
   if (idemStore) await kvPut(env, idemStore, JSON.stringify(payload), IDEMPOTENCY_TTL_S);
-  log({ evt: "dispatch.ok", reqId, mode: value.mode, style: value.style, fps: value.fps, resolution: value.resolution, pro });
+  log({
+    evt: "dispatch.ok",
+    reqId,
+    jobId: value.jobId,
+    mode: value.mode,
+    style: value.style,
+    aspectRatio: value.aspectRatio,
+    fps: value.fps,
+    resolution: value.resolution,
+    pro,
+  });
   return json(payload, 200);
 }
 
