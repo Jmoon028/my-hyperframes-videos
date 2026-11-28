@@ -6,18 +6,23 @@ const DEFAULTS = {
   WORKFLOW: "generate-video.yml",
   REF: "main",
   GITHUB_API: "https://api.github.com",
-  ALLOWED_ORIGINS: "https://jmoon028.github.io,http://localhost:3000",
+  ALLOWED_ORIGINS: "https://jmoon028.github.io,https://github.io,http://localhost:3000",
 };
 
-const RESOLUTIONS = ["1080x1920", "1440x2560"];
-const PRO_RESOLUTION = "1440x2560";
+const RESOLUTIONS = ["720p", "1080p", "1440p"];
+const PRO_RESOLUTION = "1440p";
 const DURATIONS = [30, 45, 60];
 const FRAME_RATES = [30, 60];
 const PRO_FRAME_RATE = 60;
-const MODES = ["new", "extend"];
+const MODES = ["generate", "extend"];
 
+const GEN_LIMIT = 3;
+const GEN_WINDOW_MS = 24 * 60 * 60 * 1000;
 const EXTEND_LIMIT = 3;
 const EXTEND_WINDOW_MS = 5 * 60 * 60 * 1000;
+const PRO_TRY_LIMIT = 20;
+const PRO_TRY_WINDOW_MS = 60 * 60 * 1000;
+
 const IDEMPOTENCY_TTL_S = 600;
 const RELEASES_TTL_S = 120;
 const PROMPT_MAX = 2000;
@@ -26,7 +31,6 @@ const RELEASES_PER_PAGE = 20;
 const RUNS_PER_PAGE = 10;
 
 // Used only when the RATE KV namespace is not bound (local `wrangler dev`, tests).
-// On a deployed Worker the KV binding is what makes the window survive isolates.
 const memoryStore = new Map();
 
 const cfg = (env) => ({
@@ -51,9 +55,19 @@ function fail(status, code, message, details, headers = {}) {
   return json({ error: { code, message, ...(details === undefined ? {} : { details }) } }, status, headers);
 }
 
+// The plan-limit answer app.html keys off: { error: "quota_exceeded", resetAt }.
+function quotaExceeded(resetAt, headers = {}) {
+  const waitSeconds = Math.max(60, Math.ceil((new Date(resetAt).getTime() - Date.now()) / 1000));
+  return json({ error: "quota_exceeded", resetAt }, 429, {
+    "retry-after": String(waitSeconds),
+    "x-reset-at": resetAt,
+    ...headers,
+  });
+}
+
 function corsHeaders(request, { origins }) {
   const origin = request.headers.get("Origin") || "";
-  if (!origin) return { allowed: true, headers: { vary: "Origin", "access-control-expose-headers": "X-Extend-Remaining" } };
+  if (!origin) return { allowed: true, headers: { vary: "Origin" } };
   if (!origins.includes(origin)) return { allowed: false, headers: {} };
   return {
     allowed: true,
@@ -62,7 +76,7 @@ function corsHeaders(request, { origins }) {
       "access-control-allow-methods": "GET, POST, OPTIONS",
       "access-control-allow-headers": "Content-Type, Idempotency-Key",
       "access-control-max-age": "86400",
-      "access-control-expose-headers": "X-Extend-Remaining",
+      "access-control-expose-headers": "X-Reset-At, Retry-After",
       vary: "Origin",
     },
   };
@@ -86,9 +100,9 @@ function log(event) {
 
 // ---------------------------------------------------------------- KV helpers
 
-async function kvGet(env, key, type) {
+async function kvGet(env, key) {
   if (!env.RATE) return memoryStore.get(key) ?? null;
-  const value = await env.RATE.get(key, type);
+  const value = await env.RATE.get(key);
   return value ?? null;
 }
 
@@ -97,11 +111,7 @@ async function kvPut(env, key, value, expirationTtl) {
     memoryStore.set(key, value);
     return;
   }
-  await env.RATE.put(
-    key,
-    typeof value === "string" ? value : JSON.stringify(value),
-    expirationTtl ? { expirationTtl } : undefined
-  );
+  await env.RATE.put(key, typeof value === "string" ? value : JSON.stringify(value), expirationTtl ? { expirationTtl } : undefined);
 }
 
 async function kvDelete(env, key) {
@@ -112,46 +122,62 @@ async function kvDelete(env, key) {
   await env.RATE.delete(key);
 }
 
-// ------------------------------------------------------------ extend window
-
-function windowState(stamps, now) {
-  const live = stamps.filter((at) => Number.isFinite(at) && at > now - EXTEND_WINDOW_MS && at <= now);
-  const remaining = Math.max(0, EXTEND_LIMIT - live.length);
-  const resetAt = live.length ? new Date(Math.min(...live) + EXTEND_WINDOW_MS).toISOString() : null;
-  return { live, remaining, resetAt };
-}
-
-async function readExtendLog(env, ip) {
-  const raw = await kvGet(env, `extend:${ip}`);
+async function readStamps(env, key) {
+  const raw = await kvGet(env, key);
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed.filter((at) => Number.isFinite(at)) : [];
   } catch {
     return [];
   }
 }
 
-async function extendQuota(env, ip) {
-  const { remaining, resetAt } = windowState(await readExtendLog(env, ip), Date.now());
-  return { limit: EXTEND_LIMIT, remaining, resetAt, windowHours: EXTEND_WINDOW_MS / 3600000 };
+async function writeStamps(env, key, stamps, ttlMs) {
+  if (!stamps.length) {
+    await kvDelete(env, key);
+    return;
+  }
+  await kvPut(env, key, JSON.stringify(stamps), Math.ceil(ttlMs / 1000));
 }
 
-async function claimExtend(env, ip) {
+function windowState(stamps, now, limit, windowMs) {
+  const live = stamps.filter((at) => at > now - windowMs && at <= now);
+  const remaining = Math.max(0, limit - live.length);
+  const resetAt = live.length ? new Date(Math.min(...live) + windowMs).toISOString() : null;
+  return { live, remaining, resetAt };
+}
+
+async function readQuota(env, ip) {
   const now = Date.now();
-  const logEntries = await readExtendLog(env, ip);
-  const { live, remaining, resetAt } = windowState(logEntries, now);
-  if (remaining <= 0) return { ok: false, resetAt };
-  const next = [...live, now];
-  await kvPut(env, `extend:${ip}`, JSON.stringify(next), Math.ceil(EXTEND_WINDOW_MS / 1000));
-  return { ok: true, stamp: now, quota: await extendQuota(env, ip) };
+  const gens = windowState(await readStamps(env, `gen:${ip}`), now, GEN_LIMIT, GEN_WINDOW_MS);
+  const exts = windowState(await readStamps(env, `ext:${ip}`), now, EXTEND_LIMIT, EXTEND_WINDOW_MS);
+  return {
+    generations: { limit: GEN_LIMIT, remaining: gens.remaining, resetAt: gens.resetAt, windowHours: GEN_WINDOW_MS / 3600000 },
+    extends: { limit: EXTEND_LIMIT, remaining: exts.remaining, resetAt: exts.resetAt, windowHours: EXTEND_WINDOW_MS / 3600000 },
+  };
 }
 
-async function releaseExtend(env, ip, stamp) {
-  const logEntries = await readExtendLog(env, ip);
-  const next = logEntries.filter((at) => at !== stamp);
-  if (next.length) await kvPut(env, `extend:${ip}`, JSON.stringify(next), Math.ceil(EXTEND_WINDOW_MS / 1000));
-  else await kvDelete(env, `extend:${ip}`);
+function bucketFor(mode) {
+  return mode === "extend"
+    ? { key: "ext", limit: EXTEND_LIMIT, windowMs: EXTEND_WINDOW_MS }
+    : { key: "gen", limit: GEN_LIMIT, windowMs: GEN_WINDOW_MS };
+}
+
+async function claimSlot(env, ip, mode) {
+  const bucket = bucketFor(mode);
+  const key = `${bucket.key}:${ip}`;
+  const now = Date.now();
+  const state = windowState(await readStamps(env, key), now, bucket.limit, bucket.windowMs);
+  if (state.remaining <= 0) return { ok: false, resetAt: state.resetAt };
+  await writeStamps(env, key, [...state.live, now], bucket.windowMs);
+  return { ok: true, stamp: now };
+}
+
+async function releaseSlot(env, ip, mode, stamp) {
+  const bucket = bucketFor(mode);
+  const key = `${bucket.key}:${ip}`;
+  await writeStamps(env, key, (await readStamps(env, key)).filter((at) => at !== stamp), bucket.windowMs);
 }
 
 // ---------------------------------------------------------------- validation
@@ -171,9 +197,9 @@ function readBody(body) {
   if (unknown.length) {
     return { error: fail(400, "unknown_field", `Unknown field(s): ${unknown.join(", ")}.`, { fields: unknown }) };
   }
+  const dryRun = body.dryRun === true;
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-  const optionalPrompt = body.dryRun === true;
-  if (!optionalPrompt && !prompt) return { error: fail(400, "invalid_prompt", "Describe the video you want to make.") };
+  if (!dryRun && !prompt) return { error: fail(400, "invalid_prompt", "Describe the video you want to make.") };
   if (prompt.length > PROMPT_MAX) {
     return { error: fail(400, "invalid_prompt", `Keep the prompt to ${PROMPT_MAX} characters or fewer.`, { max: PROMPT_MAX }) };
   }
@@ -185,17 +211,16 @@ function readBody(body) {
   if (!FRAME_RATES.includes(fps)) {
     return { error: fail(400, "invalid_fps", "Frame rate must be 30 or 60.", { allowed: FRAME_RATES }) };
   }
-  const resolution = body.resolution === undefined ? "1080x1920" : body.resolution;
+  const resolution = body.resolution === undefined ? "1080p" : body.resolution;
   if (!RESOLUTIONS.includes(resolution)) {
-    return { error: fail(400, "invalid_resolution", "Resolution must be 1080x1920 or 1440x2560.", { allowed: RESOLUTIONS }) };
+    return { error: fail(400, "invalid_resolution", "Resolution must be 720p, 1080p or 1440p.", { allowed: RESOLUTIONS }) };
   }
-  const mode = body.mode === undefined ? "new" : body.mode;
+  const mode = body.mode === undefined ? "generate" : body.mode;
   if (!MODES.includes(mode)) {
-    return { error: fail(400, "invalid_mode", 'Mode must be "new" or "extend".', { allowed: MODES }) };
+    return { error: fail(400, "invalid_mode", 'Mode must be "generate" or "extend".', { allowed: MODES }) };
   }
   const proCode = typeof body.proCode === "string" ? body.proCode.trim() : "";
   if (proCode.length > 200) return { error: fail(400, "invalid_pro_code", "That code is not valid.") };
-  const dryRun = body.dryRun === true;
   return { value: { prompt, duration, fps, resolution, mode, proCode, dryRun } };
 }
 
@@ -206,20 +231,8 @@ function proCodes(env) {
     .filter(Boolean);
 }
 
-function checkPro(value, env) {
-  const wantsPro = value.fps === PRO_FRAME_RATE || value.resolution === PRO_RESOLUTION;
-  if (!wantsPro) return { pro: false };
-  const codes = proCodes(env);
-  if (!codes.length) return { error: fail(403, "pro_unavailable", "Pro rendering is not set up on this Worker yet.") };
-  if (!value.proCode) {
-    return {
-      error: fail(403, "pro_required", "60 fps and 1440x2560 need a Pro code. Support the studio with a GCash or Maya QR to get one."),
-    };
-  }
-  if (!codes.includes(value.proCode)) {
-    return { error: fail(403, "invalid_pro_code", "That Pro code is not valid.") };
-  }
-  return { pro: true };
+function isValidProCode(code, env) {
+  return Boolean(code) && proCodes(env).includes(code);
 }
 
 // ------------------------------------------------------------------ upstream
@@ -249,7 +262,30 @@ async function github(env, path, init = {}) {
 
 // ------------------------------------------------------------------- routes
 
-async function handleDispatch(request, env, context) {
+async function handleVerifyPro(request, env) {
+  const reqId = requestId();
+  const ip = clientIp(request);
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return fail(400, "invalid_json", "The request body must be JSON.");
+  }
+  const code = body && typeof body.code === "string" ? body.code.trim() : "";
+  if (!code) return fail(400, "invalid_code", "Send the code you were given.");
+  if (code.length > 200) return fail(400, "invalid_code", "That code is not valid.");
+
+  const attempts = windowState(await readStamps(env, `pro:${ip}`), Date.now(), PRO_TRY_LIMIT, PRO_TRY_WINDOW_MS);
+  if (attempts.remaining <= 0) return quotaExceeded(attempts.resetAt);
+
+  const valid = isValidProCode(code, env);
+  if (!valid) await writeStamps(env, `pro:${ip}`, [...attempts.live, Date.now()], PRO_TRY_WINDOW_MS);
+  log({ evt: "verify_pro", reqId, valid });
+  return json({ valid }, 200);
+}
+
+async function handleDispatch(request, env) {
   const reqId = requestId();
   const config = cfg(env);
   const ip = clientIp(request);
@@ -272,15 +308,18 @@ async function handleDispatch(request, env, context) {
   }
   const value = parsed.value;
 
-  const pro = checkPro(value, env);
-  if (pro.error) {
+  const pro = isValidProCode(value.proCode, env);
+  const wantsPro = value.fps === PRO_FRAME_RATE || value.resolution === PRO_RESOLUTION;
+  if (wantsPro && !pro) {
     log({ evt: "dispatch.rejected", reqId, reason: "pro" });
-    return pro.error;
+    return fail(
+      403,
+      value.proCode ? "invalid_pro_code" : "pro_required",
+      value.proCode ? "That Pro code is not valid." : "60 fps and 1440p need a Pro code. Unlock Pro to continue."
+    );
   }
 
-  if (value.dryRun) {
-    return json({ ok: true, pro: pro.pro, quota: await extendQuota(env, ip) }, 200);
-  }
+  if (value.dryRun) return json({ ok: true, pro, quota: await readQuota(env, ip) }, 200);
 
   const idemKey = request.headers.get("Idempotency-Key");
   const idemStore = idemKey ? `idem:${ip}:${idemKey}` : null;
@@ -297,17 +336,11 @@ async function handleDispatch(request, env, context) {
   }
 
   let claim = null;
-  if (value.mode === "extend") {
-    claim = await claimExtend(env, ip);
+  if (!pro) {
+    claim = await claimSlot(env, ip, value.mode);
     if (!claim.ok) {
-      log({ evt: "dispatch.rate_limited", reqId });
-      return fail(
-        429,
-        "rate_limited",
-        `You have used all ${EXTEND_LIMIT} extends in the last ${EXTEND_WINDOW_MS / 3600000} hours.`,
-        { limit: EXTEND_LIMIT, remaining: 0, resetAt: claim.resetAt },
-        { "retry-after": String(Math.max(60, Math.ceil((new Date(claim.resetAt).getTime() - Date.now()) / 1000))) }
-      );
+      log({ evt: "dispatch.quota_exceeded", reqId, mode: value.mode });
+      return quotaExceeded(claim.resetAt);
     }
   }
 
@@ -327,22 +360,21 @@ async function handleDispatch(request, env, context) {
   });
 
   if (response.networkError) {
-    if (claim) await releaseExtend(env, ip, claim.stamp);
+    if (claim) await releaseSlot(env, ip, value.mode, claim.stamp);
     log({ evt: "dispatch.upstream_error", reqId, reason: "network" });
     return fail(502, "upstream_unreachable", "GitHub Actions could not be reached. Try again in a moment.");
   }
 
   if (!response.ok) {
-    if (claim) await releaseExtend(env, ip, claim.stamp);
+    if (claim) await releaseSlot(env, ip, value.mode, claim.stamp);
     const detail = (await response.text()).slice(0, 300);
     log({ evt: "dispatch.upstream_error", reqId, status: response.status });
-    // GitHub's 4xx means this request was unacceptable; keep that status so the
-    // caller sees why. Anything else (5xx, abuse limits) is a bad gateway.
+    // GitHub's 4xx means this request was unacceptable; keep it so the caller sees why.
     const status = response.status >= 400 && response.status < 500 ? response.status : 502;
     return fail(status, "dispatch_rejected", `GitHub rejected the dispatch (${response.status}).`, detail);
   }
 
-  const quota = await extendQuota(env, ip);
+  const quota = await readQuota(env, ip);
   const payload = {
     ok: true,
     requestId: reqId,
@@ -350,13 +382,13 @@ async function handleDispatch(request, env, context) {
     duration: value.duration,
     fps: value.fps,
     resolution: value.resolution,
-    pro: pro.pro,
+    pro,
     dispatchedAt: new Date().toISOString(),
     quota,
   };
   if (idemStore) await kvPut(env, idemStore, JSON.stringify(payload), IDEMPOTENCY_TTL_S);
-  log({ evt: "dispatch.ok", reqId, mode: value.mode, fps: value.fps, resolution: value.resolution, pro: pro.pro });
-  return json(payload, 200, { "x-extend-remaining": String(quota.remaining) });
+  log({ evt: "dispatch.ok", reqId, mode: value.mode, fps: value.fps, resolution: value.resolution, pro });
+  return json(payload, 200);
 }
 
 function parseAfter(raw) {
@@ -392,12 +424,9 @@ async function handleStatus(request, env) {
     env,
     `/repos/${config.repo}/actions/workflows/${config.workflow}/runs?event=workflow_dispatch&per_page=${RUNS_PER_PAGE}`
   );
+  const quota = await readQuota(env, ip);
 
-  const quota = await extendQuota(env, ip);
-
-  if (response.networkError) {
-    return fail(502, "upstream_unreachable", "GitHub Actions could not be reached.", undefined);
-  }
+  if (response.networkError) return fail(502, "upstream_unreachable", "GitHub Actions could not be reached.");
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 300);
     return fail(502, "upstream_error", `GitHub answered ${response.status} for the run list.`, detail);
@@ -441,9 +470,7 @@ async function handleReleases(request, env) {
   }
 
   const response = await github(env, `/repos/${config.repo}/releases?per_page=${RELEASES_PER_PAGE}`);
-  if (response.networkError) {
-    return fail(502, "upstream_unreachable", "GitHub Releases could not be reached.");
-  }
+  if (response.networkError) return fail(502, "upstream_unreachable", "GitHub Releases could not be reached.");
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 300);
     return fail(502, "upstream_error", `GitHub answered ${response.status} for releases.`, detail);
@@ -456,31 +483,28 @@ async function handleReleases(request, env) {
 
 // ------------------------------------------------------------------- worker
 
+const ROUTES = { "/dispatch": "POST", "/verify-pro": "POST", "/status": "GET", "/releases": "GET" };
+
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const config = cfg(env);
     const cors = corsHeaders(request, config);
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     const started = Date.now();
 
-    if (!cors.allowed) {
-      return fail(403, "origin_not_allowed", "This origin is not allowed to use the studio proxy.");
-    }
-
+    if (!cors.allowed) return fail(403, "origin_not_allowed", "This origin is not allowed to use the studio proxy.");
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors.headers });
 
     const route = `${request.method} ${path}`;
     let response;
     try {
-      if (route === "POST /dispatch") response = await handleDispatch(request, env, ctx);
+      if (route === "POST /dispatch") response = await handleDispatch(request, env);
+      else if (route === "POST /verify-pro") response = await handleVerifyPro(request, env);
       else if (route === "GET /status") response = await handleStatus(request, env);
       else if (route === "GET /releases") response = await handleReleases(request, env);
-      else if (path === "/dispatch" || path === "/status" || path === "/releases") {
-        response = fail(405, "method_not_allowed", `${path} only accepts ${path === "/dispatch" ? "POST" : "GET"}.`);
-      } else {
-        response = fail(404, "not_found", "Unknown route. Use /dispatch, /status or /releases.");
-      }
+      else if (ROUTES[path]) response = fail(405, "method_not_allowed", `${path} only accepts ${ROUTES[path]}.`);
+      else response = fail(404, "not_found", "Unknown route. Use /dispatch, /verify-pro, /status or /releases.");
     } catch (err) {
       log({ evt: "worker.error", route, message: err.message });
       response = fail(500, "internal_error", "The studio proxy failed. Try again.");

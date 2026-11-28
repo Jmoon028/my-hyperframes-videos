@@ -64,7 +64,7 @@ function makeEnv(overrides = {}) {
     WORKFLOW: "generate-video.yml",
     REF: "main",
     GITHUB_API: base,
-    ALLOWED_ORIGINS: "https://jmoon028.github.io,http://localhost:3000",
+    ALLOWED_ORIGINS: "https://jmoon028.github.io,https://github.io,http://localhost:3000",
     PRO_CODES: "PRO-TEST-1,PRO-TEST-2",
     GH_TOKEN: "test-token",
     RATE: {
@@ -103,6 +103,21 @@ function get(path, { headers = {}, env } = {}) {
     }),
     env
   );
+}
+
+function postPath(path, body, { headers = {}, env, ip = "203.0.113.7" } = {}) {
+  return worker.fetch(
+    new Request(`https://proxy.test${path}`, {
+      method: "POST",
+      headers: { Origin: ORIGIN, "Content-Type": "application/json", "CF-Connecting-IP": ip, ...headers },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    }),
+    env
+  );
+}
+
+function quotaOf(body) {
+  return { generations: body.quota.generations, extends: body.quota.extends };
 }
 
 test.beforeEach(() => resetUpstream());
@@ -168,12 +183,13 @@ test("dispatch: rejects bad input at the boundary with a structured error", asyn
 
 test("dispatch: a free run reaches GitHub with the chosen options", async () => {
   const { env } = makeEnv();
-  const res = await post({ prompt: "  Neon deep-sea promo ", duration: 45, fps: 30, resolution: "1080x1920", mode: "new" }, { env });
+  const res = await post({ prompt: "  Neon deep-sea promo ", duration: 45, fps: 30, resolution: "1080p", mode: "generate" }, { env });
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.ok, true);
   assert.equal(body.pro, false);
-  assert.equal(body.quota.remaining, 3);
+  assert.equal(body.quota.generations.remaining, 2);
+  assert.equal(body.quota.extends.remaining, 3);
 
   const dispatch = calls.find((call) => call.path.endsWith("/dispatches"));
   assert.equal(dispatch.method, "POST");
@@ -184,39 +200,74 @@ test("dispatch: a free run reaches GitHub with the chosen options", async () => 
     prompt: "Neon deep-sea promo",
     duration: "45",
     fps: "30",
-    resolution: "1080x1920",
-    mode: "new",
+    resolution: "1080p",
+    mode: "generate",
   });
 });
 
-test("pro: 60 fps and 1440x2560 need a code the Worker knows", async () => {
+test("pro: 60 fps and 1440p need a code the Worker knows", async () => {
   const { env } = makeEnv();
   const missing = await post({ prompt: "ok", fps: 60 }, { env });
   assert.equal(missing.status, 403);
   assert.equal((await missing.json()).error.code, "pro_required");
 
-  const wrong = await post({ prompt: "ok", resolution: "1440x2560", proCode: "nope" }, { env });
+  const wrong = await post({ prompt: "ok", resolution: "1440p", proCode: "nope" }, { env });
   assert.equal(wrong.status, 403);
   assert.equal((await wrong.json()).error.code, "invalid_pro_code");
 
-  const valid = await post({ prompt: "ok", fps: 60, resolution: "1440x2560", proCode: "PRO-TEST-2" }, { env });
+  const valid = await post({ prompt: "ok", fps: 60, resolution: "1440p", proCode: "PRO-TEST-2" }, { env });
   assert.equal(valid.status, 200);
   const body = await valid.json();
   assert.equal(body.pro, true);
+  assert.equal(body.quota.generations.remaining, 3, "Pro runs are not counted against the free quota");
   const sent = JSON.parse(calls.find((call) => call.path.endsWith("/dispatches")).body);
   assert.equal(sent.inputs.fps, "60");
-  assert.equal(sent.inputs.resolution, "1440x2560");
+  assert.equal(sent.inputs.resolution, "1440p");
 });
 
-test("pro: dryRun checks a code without dispatching or spending an extend", async () => {
+test("verify-pro: answers without dispatching and never reveals the code list", async () => {
   const { env } = makeEnv();
-  const ok = await post({ dryRun: true, fps: 60, proCode: "PRO-TEST-1" }, { env });
+  const ok = await postPath("/verify-pro", { code: "PRO-TEST-1" }, { env });
   assert.equal(ok.status, 200);
-  assert.deepEqual(await ok.json(), { ok: true, pro: true, quota: { limit: 3, remaining: 3, resetAt: null, windowHours: 5 } });
-  assert.equal(calls.length, 0, "a dry run must not reach GitHub");
+  assert.deepEqual(await ok.json(), { valid: true });
+  assert.equal(calls.length, 0, "verification must not reach GitHub");
 
-  const bad = await post({ dryRun: true, fps: 60, proCode: "wrong" }, { env });
-  assert.equal(bad.status, 403);
+  const bad = await postPath("/verify-pro", { code: "PRO-NOPE" }, { env });
+  assert.equal(bad.status, 200);
+  assert.deepEqual(await bad.json(), { valid: false });
+
+  const missing = await postPath("/verify-pro", { code: "   " }, { env });
+  assert.equal(missing.status, 400);
+  assert.equal((await missing.json()).error.code, "invalid_code");
+
+  const broken = await postPath("/verify-pro", "{not json", { env });
+  assert.equal(broken.status, 400);
+
+  const listed = await get("/verify-pro", { env });
+  assert.equal(listed.status, 405);
+
+  for (let i = 0; i < 20; i += 1) await postPath("/verify-pro", { code: "PRO-WRONG" }, { env, ip: "198.51.100.9" });
+  const throttled = await postPath("/verify-pro", { code: "PRO-WRONG" }, { env, ip: "198.51.100.9" });
+  assert.equal(throttled.status, 429, "guessing codes from one IP is throttled");
+});
+
+test("generate: three free videos per rolling 24 hours, then 429", async () => {
+  const { env, store } = makeEnv();
+  for (let i = 0; i < 3; i += 1) {
+    const res = await post({ prompt: "a video", mode: "generate" }, { env });
+    assert.equal(res.status, 200, `generation ${i + 1} should pass`);
+    assert.equal((await res.json()).quota.generations.remaining, 2 - i);
+  }
+  const fourth = await post({ prompt: "one more", mode: "generate" }, { env });
+  assert.equal(fourth.status, 429);
+  const body = await fourth.json();
+  assert.equal(body.error, "quota_exceeded");
+  assert.ok(Date.parse(body.resetAt) > Date.now(), "resetAt must be in the future");
+  assert.ok(Number(fourth.headers.get("retry-after")) > 0);
+
+  const pro = await post({ prompt: "one more", mode: "generate", proCode: "PRO-TEST-1" }, { env });
+  assert.equal(pro.status, 200, "a Pro code bypasses the free quota");
+  assert.ok(store.get("gen:203.0.113.7"), "the free stamps are still tracked");
 });
 
 test("extend: three per five-hour window, then 429 with a reset time", async () => {
@@ -225,23 +276,22 @@ test("extend: three per five-hour window, then 429 with a reset time", async () 
     const res = await post({ prompt: "add a scene", mode: "extend" }, { env });
     assert.equal(res.status, 200, `extend ${i + 1} should pass`);
     const body = await res.json();
-    assert.equal(body.quota.remaining, 2 - i);
+    assert.equal(body.quota.extends.remaining, 2 - i);
   }
   const fourth = await post({ prompt: "add another scene", mode: "extend" }, { env });
   assert.equal(fourth.status, 429);
   const body = await fourth.json();
-  assert.equal(body.error.code, "rate_limited");
-  assert.equal(body.error.details.limit, 3);
-  assert.ok(Date.parse(body.error.details.resetAt) > Date.now(), "resetAt must be in the future");
+  assert.equal(body.error, "quota_exceeded");
+  assert.ok(Date.parse(body.resetAt) > Date.now(), "resetAt must be in the future");
   assert.ok(Number(fourth.headers.get("retry-after")) > 0);
 
-  const fresh = await post({ prompt: "a new video", mode: "new" }, { env });
-  assert.equal(fresh.status, 200, "new videos are not limited by the extend window");
+  const pro = await post({ prompt: "add another scene", mode: "extend", proCode: "PRO-TEST-1" }, { env });
+  assert.equal(pro.status, 200, "a Pro code bypasses the extend window");
 
   // Entries older than the window drop out of the rolling count.
-  store.set("extend:203.0.113.7", JSON.stringify([Date.now() - 6 * 3600 * 1000]));
+  store.set("ext:203.0.113.7", JSON.stringify([Date.now() - 6 * 3600 * 1000]));
   const afterWindow = await get("/status", { env });
-  assert.equal((await afterWindow.json()).quota.remaining, 3);
+  assert.equal((await afterWindow.json()).quota.extends.remaining, 3);
 });
 
 test("extend: a rejected dispatch gives the slot back", async () => {
@@ -256,7 +306,7 @@ test("extend: a rejected dispatch gives the slot back", async () => {
 
   upstream.dispatchStatus = 204;
   const status = await get("/status", { env });
-  assert.equal((await status.json()).quota.remaining, 3);
+  assert.equal((await status.json()).quota.extends.remaining, 3);
 });
 
 test("idempotency: the same key dispatches once", async () => {
@@ -303,7 +353,12 @@ test("status: proxies the latest run and the caller's extend quota", async () =>
   assert.equal(body.run.runNumber, 12);
   assert.equal(body.run.status, "in_progress");
   assert.equal(body.run.htmlUrl.endsWith("/runs/9"), true);
-  assert.equal(body.quota.remaining, 3);
+  assert.equal(body.quota.generations.limit, 3);
+  assert.equal(body.quota.generations.remaining, 3);
+  assert.equal(body.quota.generations.windowHours, 24);
+  assert.equal(body.quota.extends.limit, 3);
+  assert.equal(body.quota.extends.remaining, 3);
+  assert.equal(body.quota.extends.windowHours, 5);
 
   const filtered = await get("/status?after=2026-11-28T09:00:00Z", { env });
   assert.equal((await filtered.json()).run.runNumber, 12, "a run created before the watermark is skipped");

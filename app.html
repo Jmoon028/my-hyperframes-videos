@@ -496,6 +496,74 @@
         border-color: var(--accent);
         color: var(--accent);
       }
+      .quota-line {
+        margin: 0 0 var(--s-2);
+        font-size: var(--step--1);
+        color: var(--muted);
+      }
+      .countdown {
+        margin: 0 0 var(--s-4);
+        font-family: var(--font-mono);
+        font-size: var(--step--1);
+        letter-spacing: 0.08em;
+        color: var(--accent);
+      }
+      .compare {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: var(--s-4);
+        font-size: var(--step--1);
+      }
+      .compare th,
+      .compare td {
+        padding: var(--s-2);
+        border-bottom: 1px solid var(--border);
+        text-align: left;
+        vertical-align: top;
+      }
+      .compare thead th {
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .compare tbody th {
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .compare thead th:last-child,
+      .compare tbody td:last-child {
+        color: var(--accent);
+      }
+      .btn--wide {
+        display: block;
+        width: 100%;
+        text-align: center;
+      }
+      .link-btn {
+        display: block;
+        margin-top: var(--s-3);
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--accent);
+        font: inherit;
+        font-size: var(--step--1);
+        text-decoration: underline;
+        cursor: pointer;
+      }
+      .code-box {
+        margin-top: var(--s-4);
+        padding-top: var(--s-4);
+        border-top: 1px solid var(--border);
+      }
+      .code-box .btn {
+        margin-top: var(--s-3);
+      }
+      [hidden] {
+        display: none !important;
+      }
 
       .hint {
         margin-top: var(--s-2);
@@ -547,13 +615,19 @@
       dialog {
         width: min(640px, calc(100vw - var(--s-5)));
         max-height: min(86dvh, 900px);
-        overflow: auto;
+        overflow: hidden;
         padding: 0;
         border: 1px solid var(--border);
         border-radius: var(--radius-2);
         background: var(--surface);
         color: var(--ink);
         box-shadow: 0 40px 120px -40px rgba(0, 0, 0, 0.9);
+      }
+      /* The head stays put and only the body scrolls, so a long panel never
+         slides text under the heading. */
+      dialog[open] {
+        display: flex;
+        flex-direction: column;
       }
       dialog::backdrop {
         background: rgba(2, 4, 10, 0.78);
@@ -563,7 +637,7 @@
          surface itself so nothing renders underneath it. */
       body:has(dialog[open]) > header,
       body:has(dialog[open]) > main {
-        visibility: hidden;
+        display: none;
       }
       .dialog-head {
         display: flex;
@@ -572,10 +646,8 @@
         gap: var(--s-4);
         padding: var(--s-5) var(--s-5) var(--s-3);
         border-bottom: 1px solid var(--border);
-        position: sticky;
-        top: 0;
-        z-index: 2;
         background: var(--surface);
+        flex: none;
       }
       .dialog-head h2 {
         font-size: var(--step-2);
@@ -584,6 +656,8 @@
         padding: var(--s-5);
         display: grid;
         gap: var(--s-4);
+        overflow: auto;
+        min-height: 0;
       }
       .dialog-body p {
         font-size: var(--step--1);
@@ -845,11 +919,10 @@
                 <fieldset>
                   <legend>Resolution</legend>
                   <div class="seg" role="group" aria-label="Resolution" id="seg-resolution">
-                    <button type="button" data-value="1080x1920" aria-pressed="true">
-                      1080 × 1920
-                    </button>
-                    <button type="button" data-value="1440x2560" aria-pressed="false">
-                      1440 × 2560<span class="pro-tag">Pro</span>
+                    <button type="button" data-value="720p" aria-pressed="false">720p</button>
+                    <button type="button" data-value="1080p" aria-pressed="true">1080p</button>
+                    <button type="button" data-value="1440p" aria-pressed="false">
+                      1440p<span class="pro-tag">Pro</span>
                     </button>
                   </div>
                 </fieldset>
@@ -857,9 +930,9 @@
 
               <p class="plan-line">
                 <span class="badge" id="plan-badge">Free</span>
-                <span id="plan-note">60 fps and 1440 × 2560 unlock with a Pro code.</span>
-                <button class="btn btn--ghost" type="button" data-open="support-dialog" id="unlock-pro">
-                  Unlock Pro
+                <span id="plan-note">3 videos a day and 3 extends every 5 hours. Pro lifts both.</span>
+                <button class="btn btn--ghost" type="button" data-open="pro-dialog" id="unlock-pro">
+                  ⚡ Upgrade to Pro
                 </button>
               </p>
 
@@ -988,14 +1061,76 @@
             </div>
           </div>
         </div>
-        <fieldset id="pro-unlock">
-          <legend>Unlock Pro</legend>
-          <p>
-            A tip unlocks 60 fps and 1440 × 2560 renders. Send the confirmation from your e-wallet,
-            and the code you get back goes here. It stays in this browser only.
-          </p>
+        <p>
+          GCash and Maya stay for tips. The Pro upgrade itself goes through PayPal or a code
+          from the <button class="link-btn" type="button" data-open="pro-dialog">⚡ Upgrade to Pro</button> panel.
+          The studio never asks for a phone number, an OTP or a login.
+        </p>
+      </div>
+    </dialog>
+
+    <dialog id="pro-dialog" aria-labelledby="pro-title">
+      <div class="dialog-head">
+        <h2 id="pro-title" tabindex="-1">⚡ Upgrade to Pro</h2>
+        <button class="icon-btn" type="button" data-close aria-label="Close the Pro panel">
+          &times;
+        </button>
+      </div>
+      <div class="dialog-body">
+        <p class="quota-line" id="pro-quota">Free plan: 3 videos a day, 3 extends every 5 hours.</p>
+        <p class="countdown" id="pro-countdown">Next free slot in —</p>
+
+        <table class="compare">
+          <thead>
+            <tr>
+              <th scope="col">Feature</th>
+              <th scope="col">Free</th>
+              <th scope="col">Pro</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Frame rate</th>
+              <td>30 fps</td>
+              <td>60 fps</td>
+            </tr>
+            <tr>
+              <th scope="row">Resolution</th>
+              <td>720p / 1080p</td>
+              <td>1080p / 1440p 2K</td>
+            </tr>
+            <tr>
+              <th scope="row">Video runs</th>
+              <td>3 a day</td>
+              <td>Higher limits</td>
+            </tr>
+            <tr>
+              <th scope="row">Extends</th>
+              <td>3 every 5 h</td>
+              <td>Higher limits</td>
+            </tr>
+            <tr>
+              <th scope="row">Watermark</th>
+              <td>Small corner mark</td>
+              <td>None</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <a
+          class="btn btn--primary btn--wide"
+          id="paypal"
+          href="https://paypal.me"
+          target="_blank"
+          rel="noopener"
+        >
+          💳 Upgrade via PayPal (₱149)
+        </a>
+        <button class="link-btn" type="button" id="show-code">Already paid? Enter code</button>
+
+        <div class="code-box" id="code-box" hidden>
           <div class="prompt-field">
-            <label class="field-label" for="pro-code">Pro code</label>
+            <label class="field-label" for="pro-code">Pro access code</label>
             <input
               id="pro-code"
               type="password"
@@ -1003,20 +1138,18 @@
               autocomplete="off"
               autocapitalize="off"
               spellcheck="false"
-              placeholder="Paste the code you were sent"
+              placeholder="PRO-0000"
             />
           </div>
-          <div class="form-actions">
-            <button class="btn btn--primary" type="button" id="claim-pro">Unlock Pro</button>
-            <button class="btn" type="button" id="drop-pro">Back to Free</button>
-          </div>
-          <p id="pro-status" role="status" aria-live="polite"></p>
-        </fieldset>
-        <p>
-          The QR codes are the only payment path here — the studio never asks for a phone number,
-          an OTP or a login. If a code does not load, the card says so instead of showing a blank
-          square.
-        </p>
+          <button class="btn btn--primary btn--wide" type="button" id="claim-pro">
+            Check this code
+          </button>
+        </div>
+
+        <p id="pro-status" role="status" aria-live="polite"></p>
+        <button class="link-btn" type="button" id="drop-pro" hidden>
+          Switch this device back to Free
+        </button>
       </div>
     </dialog>
 
@@ -1035,10 +1168,16 @@
         var extendBtn = document.getElementById("extend");
         var extendHint = document.getElementById("extend-hint");
         var supportDialog = document.getElementById("support-dialog");
+        var proDialog = document.getElementById("pro-dialog");
         var proInput = document.getElementById("pro-code");
         var claimPro = document.getElementById("claim-pro");
         var dropPro = document.getElementById("drop-pro");
         var proStatus = document.getElementById("pro-status");
+        var proQuota = document.getElementById("pro-quota");
+        var proCountdown = document.getElementById("pro-countdown");
+        var paypalLink = document.getElementById("paypal");
+        var showCode = document.getElementById("show-code");
+        var codeBox = document.getElementById("code-box");
         var planBadge = document.getElementById("plan-badge");
         var planNote = document.getElementById("plan-note");
         var segDuration = document.getElementById("seg-duration");
@@ -1057,12 +1196,16 @@
         var RESOLUTION_KEY = "mlai-resolution";
         var POLL_MS = 10000;
         var POLL_LIMIT_MS = 45 * 60 * 1000;
+        var GEN_LIMIT = 3;
         var EXTEND_LIMIT = 3;
 
         var duration = 30;
         var fps = 30;
-        var resolution = "1080x1920";
+        var resolution = "1080p";
+        var quota = null;
         var extendRemaining = EXTEND_LIMIT;
+        var generateRemaining = GEN_LIMIT;
+        var countdownTimer = null;
         var busy = false;
         var releasesLoaded = false;
 
@@ -1112,18 +1255,91 @@
           else dlg.removeAttribute("open");
         }
 
-        function openSupport(message) {
-          var note = message || "";
-          if (!note && !WORKER_URL) {
-            note = "The studio proxy is not deployed yet, so codes cannot be checked.";
-          }
-          proStatus.textContent = note;
+        function openSupport() {
           if (typeof supportDialog.showModal === "function") supportDialog.showModal();
           else supportDialog.setAttribute("open", "");
           setPageInert(true);
           var heading = supportDialog.querySelector(".dialog-head h2");
           if (heading) heading.focus();
-          supportDialog.scrollTop = 0;
+          var body = supportDialog.querySelector(".dialog-body");
+          if (body) body.scrollTop = 0;
+        }
+
+        // ---- Free vs Pro panel: comparison, PayPal, then the code box ----
+        function openPro(message) {
+          proStatus.textContent =
+            message ||
+            (!WORKER_URL ? "The studio proxy is not deployed yet, so codes cannot be checked." : "");
+          codeBox.hidden = true;
+          showCode.hidden = isPro();
+          paypalLink.hidden = isPro();
+          dropPro.hidden = !isPro();
+          renderPlan();
+          tickCountdown();
+          if (!isPro()) startCountdown();
+          if (typeof proDialog.showModal === "function") proDialog.showModal();
+          else proDialog.setAttribute("open", "");
+          setPageInert(true);
+          var heading = document.getElementById("pro-title");
+          if (heading) heading.focus();
+          var body = proDialog.querySelector(".dialog-body");
+          if (body) body.scrollTop = 0;
+        }
+
+        function revealCode() {
+          codeBox.hidden = false;
+          showCode.hidden = true;
+          proInput.focus();
+        }
+
+        function nextReset() {
+          if (!quota || isPro()) return null;
+          var times = [];
+          [quota.generations, quota.extends].forEach(function (bucket) {
+            var at = bucket && bucket.resetAt ? Date.parse(bucket.resetAt) : NaN;
+            if (isFinite(at) && at > Date.now()) times.push(at);
+          });
+          return times.length ? Math.min.apply(null, times) : null;
+        }
+
+        function tickCountdown() {
+          if (!proCountdown) return;
+          if (isPro()) {
+            proCountdown.textContent = "Pro unlocks 60 fps and 1440p — no waiting on a free slot.";
+            return;
+          }
+          var at = nextReset();
+          if (at === null) {
+            proCountdown.textContent = "Next free slot in — nothing used in the current windows.";
+            return;
+          }
+          var left = Math.max(0, at - Date.now());
+          var hours = Math.floor(left / 3600000);
+          var minutes = Math.floor((left % 3600000) / 60000);
+          var seconds = Math.floor((left % 60000) / 1000);
+          proCountdown.textContent =
+            "Next free slot in " + hours + "h " + String(minutes).padStart(2, "0") + "m " +
+            String(seconds).padStart(2, "0") + "s";
+        }
+
+        function startCountdown() {
+          clearInterval(countdownTimer);
+          countdownTimer = setInterval(tickCountdown, 1000);
+        }
+
+        function stopCountdown() {
+          clearInterval(countdownTimer);
+          countdownTimer = null;
+        }
+
+        function quotaText() {
+          if (isPro()) return "Pro plan: 60 fps, 1440p and higher limits on this device.";
+          if (!quota) return "Free plan: " + GEN_LIMIT + " videos a day, " + EXTEND_LIMIT + " extends every 5 hours.";
+          return (
+            "Free plan: " + quota.generations.remaining + " of " + quota.generations.limit +
+            " videos left today, " + quota.extends.remaining + " of " + quota.extends.limit +
+            " extends left in the 5-hour window."
+          );
         }
 
         // ---- controls ----
@@ -1138,23 +1354,24 @@
           planBadge.textContent = pro ? "Pro" : "Free";
           planBadge.className = "badge" + (pro ? " is-pro" : "");
           planNote.textContent = pro
-            ? "60 fps and 1440 × 2560 are unlocked on this device."
-            : "60 fps and 1440 × 2560 unlock with a Pro code.";
+            ? "Pro is on: 60 fps, 1440p 2K and higher limits on this device."
+            : "3 videos a day and 3 extends every 5 hours. Pro lifts both.";
           [segFps, segResolution].forEach(function (group) {
             group.querySelectorAll("button").forEach(function (btn) {
-              var wantsPro = btn.dataset.value === "60" || btn.dataset.value === "1440x2560";
+              var wantsPro = btn.dataset.value === "60" || btn.dataset.value === "1440p";
               btn.classList.toggle("is-locked", wantsPro && !pro);
             });
           });
+          if (proQuota) proQuota.textContent = quotaText();
         }
 
         function renderActions() {
           generateBtn.disabled = busy;
-          extendBtn.disabled = busy || extendRemaining === 0;
+          extendBtn.disabled = busy;
           extendBtn.textContent = "➕ Extend (" + extendRemaining + "/" + EXTEND_LIMIT + ")";
           extendHint.textContent =
             extendRemaining === 0
-              ? "No extends left today. Three per device every five hours, then Generate a new video."
+              ? "No extends left in this five-hour window. Upgrade to Pro lifts the limit."
               : "Extend adds scenes to the last video instead of starting a new one. " +
                 extendRemaining + " of " + EXTEND_LIMIT + " left in the current five-hour window.";
         }
@@ -1164,11 +1381,18 @@
           renderActions();
         }
 
-        function applyQuota(quota) {
-          if (quota && typeof quota.remaining === "number") {
-            extendRemaining = Math.max(0, Math.min(EXTEND_LIMIT, quota.remaining));
-            renderActions();
+        function applyQuota(next) {
+          if (!next || typeof next !== "object") return;
+          quota = next;
+          if (next.extends && typeof next.extends.remaining === "number") {
+            extendRemaining = Math.max(0, Math.min(EXTEND_LIMIT, next.extends.remaining));
           }
+          if (next.generations && typeof next.generations.remaining === "number") {
+            generateRemaining = Math.max(0, Math.min(GEN_LIMIT, next.generations.remaining));
+          }
+          renderActions();
+          renderPlan();
+          if (proDialog && proDialog.open) tickCountdown();
         }
 
         function wireSeg(group, needsPro, label) {
@@ -1177,7 +1401,7 @@
             if (!btn) return;
             var value = btn.dataset.value;
             if (needsPro(value) && !isPro()) {
-              openSupport("Enter the Pro code to use " + label(value) + ".");
+              openPro(label(value) + " needs Pro. Unlock it here, then pick it again.");
               return;
             }
             if (group === segDuration) {
@@ -1205,50 +1429,70 @@
           return "60 fps";
         });
         wireSeg(segResolution, function (value) {
-          return value === "1440x2560";
+          return value === "1440p";
         }, function () {
-          return "1440 × 2560";
+          return "1440p 2K";
         });
 
+        function jsonResponse(r) {
+          return r
+            .json()
+            .catch(function () {
+              return {};
+            })
+            .then(function (payload) {
+              return { ok: r.ok, status: r.status, payload: payload };
+            });
+        }
+
+        // The Worker holds PRO_CODES, so the page never sees the list.
+        function verifyCode(code) {
+          return fetch(api("/verify-pro"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code: code })
+          }).then(jsonResponse);
+        }
+
+        function claimNote() {
+          if (!WORKER_URL) {
+            proStatus.textContent = "The studio proxy is not deployed yet, so codes cannot be checked.";
+            return false;
+          }
+          return true;
+        }
+
         claimPro.addEventListener("click", function () {
-          var code = proInput.value.trim();
+          var code = proInput.value.trim().toUpperCase();
           if (!code) {
             proStatus.textContent = "Paste the code from your tip confirmation first.";
             proInput.focus();
             return;
           }
-          if (!WORKER_URL) {
-            proStatus.textContent = "The studio proxy is not deployed yet, so codes cannot be checked.";
-            return;
-          }
+          if (!claimNote()) return;
           claimPro.disabled = true;
           proStatus.textContent = "Checking the code…";
-          fetch(api("/dispatch"), {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ dryRun: true, fps: 60, resolution: "1440x2560", proCode: code })
-          })
-            .then(function (r) {
-              return r
-                .json()
-                .catch(function () {
-                  return {};
-                })
-                .then(function (payload) {
-                  return { ok: r.ok, status: r.status, payload: payload };
-                });
-            })
+          verifyCode(code)
             .then(function (res) {
               claimPro.disabled = false;
-              if (res.ok && res.payload.pro) {
+              if (res.ok && res.payload.valid) {
                 writeLocal(PRO_CODE_KEY, code);
-                proInput.value = code;
-                proStatus.textContent = "Pro unlocked on this device.";
+                proInput.value = "";
+                codeBox.hidden = true;
+                showCode.hidden = true;
+                paypalLink.hidden = true;
+                dropPro.hidden = false;
+                proStatus.textContent = "Pro unlocked on this device: 60 fps and 1440p are open.";
+                stopCountdown();
                 renderPlan();
                 return;
               }
+              if (res.status === 429) {
+                proStatus.textContent = "Too many code checks from this device. Try again in a little while.";
+                return;
+              }
               var error = res.payload.error || {};
-              proStatus.textContent = error.message || "That code did not work (" + res.status + ").";
+              proStatus.textContent = error.message || "That code did not work.";
             })
             .catch(function () {
               claimPro.disabled = false;
@@ -1256,17 +1500,31 @@
             });
         });
 
+        proInput.addEventListener("keydown", function (event) {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            claimPro.click();
+          }
+        });
+
+        showCode.addEventListener("click", revealCode);
+        paypalLink.addEventListener("click", revealCode);
+
         dropPro.addEventListener("click", function () {
           writeLocal(PRO_CODE_KEY, "");
           writeLocal(FPS_KEY, 30);
-          writeLocal(RESOLUTION_KEY, "1080x1920");
+          writeLocal(RESOLUTION_KEY, "1080p");
           proInput.value = "";
           fps = 30;
-          resolution = "1080x1920";
+          resolution = "1080p";
           markSeg(segFps, 30);
-          markSeg(segResolution, "1080x1920");
-          proStatus.textContent = "Back to Free: 30 fps at 1080 × 1920.";
+          markSeg(segResolution, "1080p");
+          dropPro.hidden = true;
+          showCode.hidden = false;
+          paypalLink.hidden = false;
+          proStatus.textContent = "Back to Free: 30 fps at 1080p.";
           renderPlan();
+          startCountdown();
         });
 
         // ---- generate / extend ----
@@ -1275,17 +1533,18 @@
         var dispatchedAt = 0;
 
         function errorText(payload, status) {
-          var error = (payload && payload.error) || {};
-          var code = error.code || "http_" + status;
-          if (code === "rate_limited") {
-            var reset = error.details && error.details.resetAt ? Date.parse(error.details.resetAt) : NaN;
+          if (payload && payload.error === "quota_exceeded") {
+            var reset = payload.resetAt ? Date.parse(payload.resetAt) : NaN;
             return {
-              code: code,
+              code: "quota_exceeded",
               text:
-                "You have used all " + EXTEND_LIMIT + " extends for now." +
-                (isFinite(reset) ? " The next one frees up around " + new Date(reset).toLocaleTimeString() + "." : "")
+                "You have used all your free runs for now." +
+                (isFinite(reset) ? " The next one frees up around " + new Date(reset).toLocaleTimeString() + "." : "") +
+                " Pro lifts the limit."
             };
           }
+          var error = (payload && payload.error) || {};
+          var code = error.code || "http_" + status;
           return { code: code, text: error.message || "The studio proxy answered " + status + "." };
         }
 
@@ -1305,6 +1564,16 @@
             );
             return;
           }
+          if (!isPro()) {
+            if (mode === "extend" && extendRemaining === 0) {
+              openPro("No extends left in this five-hour window. Pro lifts the limit.");
+              return;
+            }
+            if (mode === "generate" && generateRemaining === 0) {
+              openPro("All " + GEN_LIMIT + " free videos are used for today. Pro lifts the limit.");
+              return;
+            }
+          }
           promptHint.textContent =
             mode === "extend"
               ? "Extend keeps the last video and appends the scenes you describe."
@@ -1322,29 +1591,25 @@
           };
 
           fetch(api("/dispatch"), { method: "POST", headers: headers, body: JSON.stringify(body) })
-            .then(function (r) {
-              return r
-                .json()
-                .catch(function () {
-                  return {};
-                })
-                .then(function (payload) {
-                  return { ok: r.ok, status: r.status, payload: payload };
-                });
-            })
+            .then(jsonResponse)
             .then(function (res) {
               if (!res.ok) {
                 var described = errorText(res.payload, res.status);
-                if (described.code === "pro_required" || described.code === "invalid_pro_code" || described.code === "pro_unavailable") {
+                if (described.code === "quota_exceeded") {
                   setBusy(false);
-                  setStatus("error", "Pro is not unlocked.", described.text);
-                  openSupport(described.text);
+                  if (mode === "extend") extendRemaining = 0;
+                  else generateRemaining = 0;
+                  renderActions();
+                  setStatus("error", "Free limit reached.", described.text);
+                  openPro(described.text);
                   return;
                 }
-                if (described.code === "rate_limited") {
-                  extendRemaining = 0;
+                if (described.code === "pro_required" || described.code === "invalid_pro_code") {
                   setBusy(false);
-                  setStatus("error", "Extend limit reached.", described.text);
+                  writeLocal(PRO_CODE_KEY, "");
+                  setStatus("error", "Pro is not unlocked.", described.text);
+                  openPro(described.text);
+                  renderPlan();
                   return;
                 }
                 setBusy(false);
@@ -1435,7 +1700,7 @@
         }
 
         generateBtn.addEventListener("click", function () {
-          send("new");
+          send("generate");
         });
 
         extendBtn.addEventListener("click", function () {
@@ -1469,6 +1734,7 @@
         document.querySelectorAll("dialog").forEach(function (dlg) {
           dlg.addEventListener("close", function () {
             setPageInert(false);
+            if (dlg.id === "pro-dialog") stopCountdown();
             var opener = openers[dlg.id];
             if (opener) opener.focus();
           });
@@ -1485,7 +1751,11 @@
             if (!dlg) return;
             if (btn.dataset.open === "releases-dialog") loadReleases();
             if (dlg.id === "support-dialog") {
-              openSupport("");
+              openSupport();
+              return;
+            }
+            if (dlg.id === "pro-dialog") {
+              openPro("");
               return;
             }
             if (typeof dlg.showModal === "function") dlg.showModal();
@@ -1591,16 +1861,19 @@
         // ---- initial state ----
         duration = [30, 45, 60].indexOf(Number(readLocal(DURATION_KEY, 30))) === -1 ? 30 : Number(readLocal(DURATION_KEY, 30));
         fps = Number(readLocal(FPS_KEY, 30)) === 60 ? 60 : 30;
-        resolution = readLocal(RESOLUTION_KEY, "1080x1920") === "1440x2560" ? "1440x2560" : "1080x1920";
+        resolution = ["720p", "1080p", "1440p"].indexOf(readLocal(RESOLUTION_KEY, "1080p")) === -1
+          ? "1080p"
+          : readLocal(RESOLUTION_KEY, "1080p");
         if (!isPro()) {
           fps = 30;
-          resolution = "1080x1920";
+          if (resolution === "1440p") resolution = "1080p";
         }
         markSeg(segDuration, duration);
         markSeg(segFps, fps);
         markSeg(segResolution, resolution);
         renderPlan();
         renderActions();
+        tickCountdown();
         setStatus(
           "",
           "Idle — nothing running.",
@@ -1620,6 +1893,34 @@
             .catch(function () {
               /* quota stays at the default until the first dispatch */
             });
+        }
+
+        // ---- ?pro=CODE return from a PayPal checkout ----
+        var linkCode = (new URLSearchParams(location.search).get("pro") || "").trim().toUpperCase();
+        if (linkCode) {
+          if (!WORKER_URL) {
+            openPro("The studio proxy is not deployed yet, so the code in this link cannot be checked.");
+          } else {
+            setStatus("running", "Checking the Pro code in this link…");
+            verifyCode(linkCode)
+              .then(function (res) {
+                if (res.ok && res.payload.valid) {
+                  writeLocal(PRO_CODE_KEY, linkCode);
+                  renderPlan();
+                  setStatus(
+                    "done",
+                    "Pro unlocked on this device.",
+                    "60 fps and 1440p are now selectable, and the free quotas no longer apply."
+                  );
+                  return;
+                }
+                openPro("That Pro code in the link did not work. Check it and try again.");
+                setStatus("error", "Pro code rejected.", "Open Upgrade to Pro and paste the code again.");
+              })
+              .catch(function () {
+                openPro("Could not check the Pro code in the link. Try again from the Pro panel.");
+              });
+          }
         }
 
         // ---- service worker ----

@@ -118,15 +118,24 @@ test("studio: polls the Worker and reloads out/video.mp4 when it completes", () 
   assert.match(app, /var POLL_LIMIT_MS = 45 \* 60 \* 1000/);
 });
 
-test("studio: Free vs Pro and the extend counter come from the Worker", () => {
+test("studio: Free vs Pro, PayPal and the code box come from the Worker", () => {
   assert.match(app, /var PRO_CODE_KEY = "mlai-pro-code"/);
+  assert.match(app, /var GEN_LIMIT = 3/);
   assert.match(app, /var EXTEND_LIMIT = 3/);
-  assert.match(app, /dryRun: true, fps: 60, resolution: "1440x2560", proCode: code/);
+  assert.match(app, /fetch\(api\("\/verify-pro"\)/, "codes are checked by the Worker, not in the page");
   assert.match(app, /"➕ Extend \(" \+ extendRemaining \+ "\/" \+ EXTEND_LIMIT \+ "\)"/);
   assert.match(app, /id="seg-fps"/);
   assert.match(app, /id="seg-resolution"/);
-  assert.match(app, /data-value="1440x2560"/);
+  assert.match(app, /data-value="1440p"/);
+  assert.match(app, /id="pro-dialog"/);
+  assert.match(app, /href="https:\/\/paypal\.me"/);
+  assert.match(app, /id="show-code"/);
+  assert.match(app, /id="code-box" hidden/);
+  assert.match(app, /id="pro-countdown"/);
   assert.match(app, /applyQuota\(res\.payload\.quota\)/);
+  assert.match(app, /payload\.error === "quota_exceeded"/);
+  assert.ok(!app.includes("PRO-8492"), "the code list never ships in the page");
+  assert.ok(!app.includes("1440x2560"), "the page speaks 1440p, not raw pixels");
 });
 
 test("studio: keeps the player, the releases gallery and the QR support", () => {

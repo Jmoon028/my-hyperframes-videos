@@ -30,20 +30,21 @@ on:
           - "30"
           - "60"
       resolution:
-        description: "Vertical resolution (1440x2560 needs the Worker's Pro code)"
+        description: "Vertical resolution (1440p needs the Worker's Pro code)"
         required: false
-        default: "1080x1920"
+        default: "1080p"
         type: choice
         options:
-          - "1080x1920"
-          - "1440x2560"
+          - "720p"
+          - "1080p"
+          - "1440p"
       mode:
-        description: "new starts a video, extend adds scenes to the last one"
+        description: "generate starts a video, extend stitches more scenes onto the last one"
         required: false
-        default: "new"
+        default: "generate"
         type: choice
         options:
-          - "new"
+          - "generate"
           - "extend"
 
 permissions:
@@ -77,8 +78,8 @@ jobs:
           fi
           DURATION="${DURATION:-30}"
           FPS="${FPS:-30}"
-          RESOLUTION="${RESOLUTION:-1080x1920}"
-          MODE="${MODE:-new}"
+          RESOLUTION="${RESOLUTION:-1080p}"
+          MODE="${MODE:-generate}"
           case "$DURATION" in
             30 | 45 | 60) ;;
             *)
@@ -94,16 +95,16 @@ jobs:
               ;;
           esac
           case "$RESOLUTION" in
-            1080x1920 | 1440x2560) ;;
+            720p | 1080p | 1440p) ;;
             *)
-              echo "::error::Resolution must be 1080x1920 or 1440x2560 (got ${RESOLUTION})."
+              echo "::error::Resolution must be 720p, 1080p or 1440p (got ${RESOLUTION})."
               exit 1
               ;;
           esac
           case "$MODE" in
-            new | extend) ;;
+            generate | extend) ;;
             *)
-              echo "::error::Mode must be new or extend (got ${MODE})."
+              echo "::error::Mode must be generate or extend (got ${MODE})."
               exit 1
               ;;
           esac
@@ -140,18 +141,29 @@ jobs:
           CONTRACT: |
             Repository: this ML AI Code project is a checkout of the GitHub repo below.
             Follow AGENTS.md and CLAUDE.md exactly: GSAP only from assets/vendor/gsap.min.js
-            (never a CDN), every video at least 30 seconds, social copy in
-            out/post.txt, render to out/video.mp4 at the resolution below, then publish
+            (never a CDN), every video at least 30 seconds and 9:16 vertical, social copy in
+            out/post.txt, render to out/video.mp4 at the resolution named below, then publish
             with gh release create on Jmoon028/my-hyperframes-videos. Commit and push the
             render to main so the app picks it up.
+            After every render extract the last frame:
+            ffmpeg -y -sseof -0.1 -i out/video.mp4 -frames:v 1 out/last_frame.png
+            and commit out/last_frame.png. In extend mode start from the existing
+            out/video.mp4 plus out/last_frame.png, render the new scenes with the same
+            codec, size and frame rate, and stitch them with the FFmpeg concat demuxer
+            (ffmpeg -f concat -safe 0 -i list.txt -c copy) so the result stays one file.
         run: |
           set -uo pipefail
+          case "${RESOLUTION:-1080p}" in
+            720p) size="720x1280" ;;
+            1440p) size="1440x2560" ;;
+            *) size="1080x1920" ;;
+          esac
           body=$(jq -n \
             --arg prompt "$PROMPT" \
             --arg contract "$CONTRACT" \
             --arg repo "$REPO" \
             --arg run_url "$RUN_URL" \
-            --arg spec "Length: ${DURATION:-30} seconds. Frame rate: ${FPS:-30} fps. Resolution: ${RESOLUTION:-1080x1920}. Mode: ${MODE:-new}$([ "${MODE:-new}" = extend ] && echo ' (add scenes to the existing out/video.mp4 instead of starting over)')." \
+            --arg spec "Length: ${DURATION:-30} seconds. Frame rate: ${FPS:-30} fps. Resolution: ${RESOLUTION:-1080p} (${size}). Mode: ${MODE:-generate}$([ "${MODE:-generate}" = extend ] && echo ' — append the new scenes to the existing out/video.mp4 with the concat demuxer instead of starting over')." \
             '{input: ("Video request: " + $prompt + "\n" + $spec + "\n\n" + $contract + "\nGitHub repo: " + $repo + "\nStarted by: " + $run_url)}')
 
           code=$(curl -sS --max-time 60 \

@@ -141,3 +141,17 @@ Then look at what you changed: `npx hyperframes snapshot --at <seconds>` (or `--
 4. A video with sound keeps it on the `<video>` (`data-has-audio="true"`, no `muted`). Use a separate `<audio>` for music, voiceover, replacement audio, J/L cuts, or audio detached in Studio. Silent footage and b-roll: `muted`.
 5. Sub-compositions use `data-composition-src="compositions/file.html"` to reference other HTML files
 6. Only deterministic logic — no `Date.now()`, no `Math.random()`, no network fetches
+7. Resolution labels map to 9:16 sizes: `720p` = 720x1280, `1080p` = 1080x1920, `1440p` = 1440x2560. `1440p` and 60 fps are Pro: the Worker only dispatches them with a valid `PRO_CODES` value
+8. After every render extract the last frame and commit it:
+   ```bash
+   ffmpeg -y -sseof -0.1 -i out/video.mp4 -frames:v 1 out/last_frame.png
+   ```
+9. Continuations (`mode=extend`) never start over. Start from `out/video.mp4` and
+   `out/last_frame.png`, render the new scenes at the same size, frame rate and codec, then
+   stitch with the FFmpeg concat demuxer so the result is one file:
+   ```bash
+   printf "file '%s'\nfile '%s'\n" "$PWD/out/part-a.mp4" "$PWD/out/part-b.mp4" > out/concat.txt
+   ffmpeg -y -f concat -safe 0 -i out/concat.txt -c copy out/video.mp4
+   ```
+   Check the joined length with `ffprobe -v error -show_entries format=duration -of csv=p=0 out/video.mp4`
+   before publishing.
