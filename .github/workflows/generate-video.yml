@@ -12,6 +12,39 @@ on:
         description: "Describe the video you want to make"
         required: true
         type: string
+      duration:
+        description: "Length in seconds"
+        required: false
+        default: "30"
+        type: choice
+        options:
+          - "30"
+          - "45"
+          - "60"
+      fps:
+        description: "Frame rate (60 needs the Worker's Pro code)"
+        required: false
+        default: "30"
+        type: choice
+        options:
+          - "30"
+          - "60"
+      resolution:
+        description: "Vertical resolution (1440x2560 needs the Worker's Pro code)"
+        required: false
+        default: "1080x1920"
+        type: choice
+        options:
+          - "1080x1920"
+          - "1440x2560"
+      mode:
+        description: "new starts a video, extend adds scenes to the last one"
+        required: false
+        default: "new"
+        type: choice
+        options:
+          - "new"
+          - "extend"
 
 permissions:
   contents: read
@@ -30,6 +63,10 @@ jobs:
       - name: Check the prompt and secrets
         env:
           PROMPT: ${{ inputs.prompt }}
+          DURATION: ${{ inputs.duration }}
+          FPS: ${{ inputs.fps }}
+          RESOLUTION: ${{ inputs.resolution }}
+          MODE: ${{ inputs.mode }}
           MLAI_API_KEY: ${{ secrets.MLAI_API_KEY }}
           MLAI_ROUTINE_ID: ${{ secrets.MLAI_ROUTINE_ID }}
         run: |
@@ -38,6 +75,38 @@ jobs:
             echo "::error::The prompt input is empty. Describe the video you want to make."
             exit 1
           fi
+          DURATION="${DURATION:-30}"
+          FPS="${FPS:-30}"
+          RESOLUTION="${RESOLUTION:-1080x1920}"
+          MODE="${MODE:-new}"
+          case "$DURATION" in
+            30 | 45 | 60) ;;
+            *)
+              echo "::error::Length must be 30, 45 or 60 seconds (got ${DURATION})."
+              exit 1
+              ;;
+          esac
+          case "$FPS" in
+            30 | 60) ;;
+            *)
+              echo "::error::Frame rate must be 30 or 60 (got ${FPS})."
+              exit 1
+              ;;
+          esac
+          case "$RESOLUTION" in
+            1080x1920 | 1440x2560) ;;
+            *)
+              echo "::error::Resolution must be 1080x1920 or 1440x2560 (got ${RESOLUTION})."
+              exit 1
+              ;;
+          esac
+          case "$MODE" in
+            new | extend) ;;
+            *)
+              echo "::error::Mode must be new or extend (got ${MODE})."
+              exit 1
+              ;;
+          esac
           if [ -z "${MLAI_API_KEY:-}" ]; then
             echo "::error::Add the MLAI_API_KEY repository secret (Settings > Secrets and variables > Actions). Create the key in ML AI Code under Settings > API keys."
             exit 1
@@ -61,16 +130,20 @@ jobs:
           MLAI_API_KEY: ${{ secrets.MLAI_API_KEY }}
           ROUTINE_ID: ${{ secrets.MLAI_ROUTINE_ID }}
           PROMPT: ${{ inputs.prompt }}
+          DURATION: ${{ inputs.duration }}
+          FPS: ${{ inputs.fps }}
+          RESOLUTION: ${{ inputs.resolution }}
+          MODE: ${{ inputs.mode }}
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           IDEMPOTENCY_KEY: mlai-${{ github.run_id }}
           CONTRACT: |
             Repository: this ML AI Code project is a checkout of the GitHub repo below.
             Follow AGENTS.md and CLAUDE.md exactly: GSAP only from assets/vendor/gsap.min.js
-            (never a CDN), every video at least 30 seconds at 1080x1920, social copy in
-            out/post.txt, render to out/video.mp4, then publish with gh release create on
-            Jmoon028/my-hyperframes-videos. Commit and push the render to main so the app
-            picks it up.
+            (never a CDN), every video at least 30 seconds, social copy in
+            out/post.txt, render to out/video.mp4 at the resolution below, then publish
+            with gh release create on Jmoon028/my-hyperframes-videos. Commit and push the
+            render to main so the app picks it up.
         run: |
           set -uo pipefail
           body=$(jq -n \
@@ -78,7 +151,8 @@ jobs:
             --arg contract "$CONTRACT" \
             --arg repo "$REPO" \
             --arg run_url "$RUN_URL" \
-            '{input: ("Video request: " + $prompt + "\n\n" + $contract + "\nGitHub repo: " + $repo + "\nStarted by: " + $run_url)}')
+            --arg spec "Length: ${DURATION:-30} seconds. Frame rate: ${FPS:-30} fps. Resolution: ${RESOLUTION:-1080x1920}. Mode: ${MODE:-new}$([ "${MODE:-new}" = extend ] && echo ' (add scenes to the existing out/video.mp4 instead of starting over)')." \
+            '{input: ("Video request: " + $prompt + "\n" + $spec + "\n\n" + $contract + "\nGitHub repo: " + $repo + "\nStarted by: " + $run_url)}')
 
           code=$(curl -sS --max-time 60 \
             -o response.json \

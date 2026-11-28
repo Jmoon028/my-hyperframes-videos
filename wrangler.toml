@@ -1,0 +1,26 @@
+name = "hyperframes-studio"
+main = "worker/index.js"
+compatibility_date = "2026-11-01"
+
+# Public proxy for app.html: visitors never need a GitHub token.
+# Secrets (set with `npx wrangler secret put NAME`, never committed):
+#   GH_TOKEN   fine-grained PAT, this repo only, Actions: read and write
+#   PRO_CODES  comma-separated Pro codes handed out after a GCash/Maya tip
+
+[vars]
+REPO = "Jmoon028/my-hyperframes-videos"
+WORKFLOW = "generate-video.yml"
+REF = "main"
+GITHUB_API = "https://api.github.com"
+ALLOWED_ORIGINS = "https://jmoon028.github.io,http://localhost:3000"
+
+# Rolling extend window. Create the namespace once with:
+#   npx wrangler kv namespace create RATE
+# and paste the id it prints below. Local `wrangler dev` uses a simulated copy.
+# Without the binding the Worker keeps the window in memory per isolate.
+[[kv_namespaces]]
+binding = "RATE"
+id = "00000000000000000000000000000000"
+
+[observability]
+enabled = true

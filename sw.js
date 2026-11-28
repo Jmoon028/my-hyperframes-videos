@@ -1,6 +1,6 @@
 /* HyperFrames Studio service worker: the page shell stays fresh, media is
    network-only so a finished run is never served from cache. */
-const CACHE = "hyperframes-studio-v2";
+const CACHE = "hyperframes-studio-v3";
 const SHELL = [
   "./app.html",
   "./manifest.json",

@@ -1,0 +1,360 @@
+// API tests for the public proxy: real handler, real Request/Response, a local
+// server standing in for api.github.com, and a KV stub with real get/put/delete.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import worker from "../worker/index.js";
+
+const REPO = "Jmoon028/my-hyperframes-videos";
+
+let server;
+let base;
+let calls = [];
+let upstream = { dispatchStatus: 204, dispatchBody: "", runs: [], releases: [] };
+
+function resetUpstream() {
+  calls = [];
+  upstream = { dispatchStatus: 204, dispatchBody: "", runs: [], releases: [] };
+}
+
+test.before(async () => {
+  server = createServer(async (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    calls.push({ method: req.method, path: url.pathname, search: url.search, body, headers: req.headers });
+
+    const json = (status, payload) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(payload));
+    };
+
+    if (req.method === "POST" && url.pathname.endsWith("/dispatches")) {
+      if (upstream.dispatchStatus !== 204) {
+        res.writeHead(upstream.dispatchStatus, { "content-type": "text/plain" });
+        res.end(upstream.dispatchBody || "upstream said no");
+        return;
+      }
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.method === "GET" && url.pathname.endsWith("/runs")) {
+      json(200, { workflow_runs: upstream.runs });
+      return;
+    }
+    if (req.method === "GET" && url.pathname.endsWith("/releases")) {
+      json(200, upstream.releases);
+      return;
+    }
+    json(404, { message: "not found" });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+test.after(() => {
+  server.close();
+});
+
+function makeEnv(overrides = {}) {
+  const store = new Map();
+  const env = {
+    REPO,
+    WORKFLOW: "generate-video.yml",
+    REF: "main",
+    GITHUB_API: base,
+    ALLOWED_ORIGINS: "https://jmoon028.github.io,http://localhost:3000",
+    PRO_CODES: "PRO-TEST-1,PRO-TEST-2",
+    GH_TOKEN: "test-token",
+    RATE: {
+      async get(key) {
+        return store.has(key) ? store.get(key) : null;
+      },
+      async put(key, value) {
+        store.set(key, value);
+      },
+      async delete(key) {
+        store.delete(key);
+      },
+    },
+    ...overrides,
+  };
+  return { env, store };
+}
+
+const ORIGIN = "https://jmoon028.github.io";
+
+function post(body, { headers = {}, env } = {}) {
+  return worker.fetch(
+    new Request("https://proxy.test/dispatch", {
+      method: "POST",
+      headers: { Origin: ORIGIN, "Content-Type": "application/json", "CF-Connecting-IP": "203.0.113.7", ...headers },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    }),
+    env
+  );
+}
+
+function get(path, { headers = {}, env } = {}) {
+  return worker.fetch(
+    new Request(`https://proxy.test${path}`, {
+      headers: { Origin: ORIGIN, "CF-Connecting-IP": "203.0.113.7", ...headers },
+    }),
+    env
+  );
+}
+
+test.beforeEach(() => resetUpstream());
+
+test("cors: echoes an allowed origin and preflights the route", async () => {
+  const { env } = makeEnv();
+  const pre = await worker.fetch(
+    new Request("https://proxy.test/dispatch", { method: "OPTIONS", headers: { Origin: ORIGIN } }),
+    env
+  );
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get("access-control-allow-origin"), ORIGIN);
+  assert.equal(pre.headers.get("access-control-allow-methods"), "GET, POST, OPTIONS");
+  assert.equal(pre.headers.get("vary"), "Origin");
+
+  const res = await get("/releases", { env });
+  assert.equal(res.headers.get("access-control-allow-origin"), ORIGIN);
+});
+
+test("cors: refuses an origin that is not on the list", async () => {
+  const { env } = makeEnv();
+  const res = await worker.fetch(
+    new Request("https://proxy.test/status", { headers: { Origin: "https://evil.example" } }),
+    env
+  );
+  assert.equal(res.status, 403);
+  assert.equal(res.headers.get("access-control-allow-origin"), null);
+  const body = await res.json();
+  assert.equal(body.error.code, "origin_not_allowed");
+});
+
+test("routing: unknown path is 404 and a wrong method is 405", async () => {
+  const { env } = makeEnv();
+  const missing = await get("/nope", { env });
+  assert.equal(missing.status, 404);
+  const wrong = await worker.fetch(new Request("https://proxy.test/dispatch", { headers: { Origin: ORIGIN } }), env);
+  assert.equal(wrong.status, 405);
+  const body = await wrong.json();
+  assert.equal(body.error.code, "method_not_allowed");
+});
+
+test("dispatch: rejects bad input at the boundary with a structured error", async () => {
+  const { env } = makeEnv();
+  const cases = [
+    { send: "{not json", code: "invalid_json" },
+    { send: { prompt: "   " }, code: "invalid_prompt" },
+    { send: { prompt: "x".repeat(2001) }, code: "invalid_prompt" },
+    { send: { prompt: "ok", duration: 25 }, code: "invalid_duration" },
+    { send: { prompt: "ok", fps: 45 }, code: "invalid_fps" },
+    { send: { prompt: "ok", resolution: "800x600" }, code: "invalid_resolution" },
+    { send: { prompt: "ok", mode: "delete" }, code: "invalid_mode" },
+    { send: { prompt: "ok", nope: true }, code: "unknown_field" },
+  ];
+  for (const c of cases) {
+    const res = await post(c.send, { env });
+    assert.equal(res.status, 400, `expected 400 for ${JSON.stringify(c.send)}`);
+    const body = await res.json();
+    assert.equal(body.error.code, c.code);
+    assert.equal(typeof body.error.message, "string");
+  }
+  assert.equal(calls.filter((call) => call.path.endsWith("/dispatches")).length, 0, "nothing should reach GitHub");
+});
+
+test("dispatch: a free run reaches GitHub with the chosen options", async () => {
+  const { env } = makeEnv();
+  const res = await post({ prompt: "  Neon deep-sea promo ", duration: 45, fps: 30, resolution: "1080x1920", mode: "new" }, { env });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.pro, false);
+  assert.equal(body.quota.remaining, 3);
+
+  const dispatch = calls.find((call) => call.path.endsWith("/dispatches"));
+  assert.equal(dispatch.method, "POST");
+  assert.equal(dispatch.headers.authorization, "Bearer test-token");
+  const sent = JSON.parse(dispatch.body);
+  assert.equal(sent.ref, "main");
+  assert.deepEqual(sent.inputs, {
+    prompt: "Neon deep-sea promo",
+    duration: "45",
+    fps: "30",
+    resolution: "1080x1920",
+    mode: "new",
+  });
+});
+
+test("pro: 60 fps and 1440x2560 need a code the Worker knows", async () => {
+  const { env } = makeEnv();
+  const missing = await post({ prompt: "ok", fps: 60 }, { env });
+  assert.equal(missing.status, 403);
+  assert.equal((await missing.json()).error.code, "pro_required");
+
+  const wrong = await post({ prompt: "ok", resolution: "1440x2560", proCode: "nope" }, { env });
+  assert.equal(wrong.status, 403);
+  assert.equal((await wrong.json()).error.code, "invalid_pro_code");
+
+  const valid = await post({ prompt: "ok", fps: 60, resolution: "1440x2560", proCode: "PRO-TEST-2" }, { env });
+  assert.equal(valid.status, 200);
+  const body = await valid.json();
+  assert.equal(body.pro, true);
+  const sent = JSON.parse(calls.find((call) => call.path.endsWith("/dispatches")).body);
+  assert.equal(sent.inputs.fps, "60");
+  assert.equal(sent.inputs.resolution, "1440x2560");
+});
+
+test("pro: dryRun checks a code without dispatching or spending an extend", async () => {
+  const { env } = makeEnv();
+  const ok = await post({ dryRun: true, fps: 60, proCode: "PRO-TEST-1" }, { env });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { ok: true, pro: true, quota: { limit: 3, remaining: 3, resetAt: null, windowHours: 5 } });
+  assert.equal(calls.length, 0, "a dry run must not reach GitHub");
+
+  const bad = await post({ dryRun: true, fps: 60, proCode: "wrong" }, { env });
+  assert.equal(bad.status, 403);
+});
+
+test("extend: three per five-hour window, then 429 with a reset time", async () => {
+  const { env, store } = makeEnv();
+  for (let i = 0; i < 3; i += 1) {
+    const res = await post({ prompt: "add a scene", mode: "extend" }, { env });
+    assert.equal(res.status, 200, `extend ${i + 1} should pass`);
+    const body = await res.json();
+    assert.equal(body.quota.remaining, 2 - i);
+  }
+  const fourth = await post({ prompt: "add another scene", mode: "extend" }, { env });
+  assert.equal(fourth.status, 429);
+  const body = await fourth.json();
+  assert.equal(body.error.code, "rate_limited");
+  assert.equal(body.error.details.limit, 3);
+  assert.ok(Date.parse(body.error.details.resetAt) > Date.now(), "resetAt must be in the future");
+  assert.ok(Number(fourth.headers.get("retry-after")) > 0);
+
+  const fresh = await post({ prompt: "a new video", mode: "new" }, { env });
+  assert.equal(fresh.status, 200, "new videos are not limited by the extend window");
+
+  // Entries older than the window drop out of the rolling count.
+  store.set("extend:203.0.113.7", JSON.stringify([Date.now() - 6 * 3600 * 1000]));
+  const afterWindow = await get("/status", { env });
+  assert.equal((await afterWindow.json()).quota.remaining, 3);
+});
+
+test("extend: a rejected dispatch gives the slot back", async () => {
+  const { env } = makeEnv();
+  upstream.dispatchStatus = 422;
+  upstream.dispatchBody = "Invalid request: prompt too long";
+  const failed = await post({ prompt: "add a scene", mode: "extend" }, { env });
+  assert.equal(failed.status, 400);
+  const body = await failed.json();
+  assert.equal(body.error.code, "dispatch_rejected");
+  assert.match(body.error.details, /Invalid request/);
+
+  upstream.dispatchStatus = 204;
+  const status = await get("/status", { env });
+  assert.equal((await status.json()).quota.remaining, 3);
+});
+
+test("idempotency: the same key dispatches once", async () => {
+  const { env } = makeEnv();
+  const first = await post({ prompt: "one video" }, { env, headers: { "Idempotency-Key": "abc-1" } });
+  const second = await post({ prompt: "one video" }, { env, headers: { "Idempotency-Key": "abc-1" } });
+  assert.equal(first.status, 200);
+  assert.equal(second.status, 200);
+  assert.deepEqual(await second.json(), await first.json());
+  assert.equal(calls.filter((call) => call.path.endsWith("/dispatches")).length, 1);
+});
+
+test("status: proxies the latest run and the caller's extend quota", async () => {
+  const { env } = makeEnv();
+  upstream.runs = [
+    {
+      id: 9,
+      run_number: 12,
+      status: "in_progress",
+      conclusion: null,
+      event: "workflow_dispatch",
+      created_at: "2026-11-28T10:00:00Z",
+      run_started_at: "2026-11-28T10:00:30Z",
+      updated_at: "2026-11-28T10:02:00Z",
+      html_url: "https://github.com/Jmoon028/my-hyperframes-videos/actions/runs/9",
+      head_branch: "main",
+    },
+    {
+      id: 8,
+      run_number: 11,
+      status: "completed",
+      conclusion: "success",
+      event: "workflow_dispatch",
+      created_at: "2026-11-27T10:00:00Z",
+      run_started_at: "2026-11-27T10:00:30Z",
+      updated_at: "2026-11-27T10:09:00Z",
+      html_url: "https://github.com/Jmoon028/my-hyperframes-videos/actions/runs/8",
+      head_branch: "main",
+    },
+  ];
+  const res = await get("/status", { env });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.run.runNumber, 12);
+  assert.equal(body.run.status, "in_progress");
+  assert.equal(body.run.htmlUrl.endsWith("/runs/9"), true);
+  assert.equal(body.quota.remaining, 3);
+
+  const filtered = await get("/status?after=2026-11-28T09:00:00Z", { env });
+  assert.equal((await filtered.json()).run.runNumber, 12, "a run created before the watermark is skipped");
+
+  const none = await get("/status?after=2026-11-29T00:00:00Z", { env });
+  assert.equal((await none.json()).run, null);
+});
+
+test("releases: normalised list, cached for the next call", async () => {
+  const { env } = makeEnv();
+  upstream.releases = [
+    {
+      tag_name: "v20261128-1015-gaming-30s",
+      name: "Gaming · 30s",
+      body: "Hook\n\nBody text.\n\n#gaming #shorts #neon",
+      published_at: "2026-11-28T10:15:00Z",
+      html_url: "https://github.com/Jmoon028/my-hyperframes-videos/releases/tag/v20261128-1015-gaming-30s",
+      prerelease: false,
+      assets: [{ name: "video.mp4", size: 5242880, browser_download_url: "https://example.test/video.mp4" }],
+    },
+  ];
+
+  const first = await get("/releases", { env });
+  assert.equal(first.status, 200);
+  const body = await first.json();
+  assert.equal(body.cached, false);
+  assert.deepEqual(body.releases[0], {
+    tagName: "v20261128-1015-gaming-30s",
+    name: "Gaming · 30s",
+    body: "Hook\n\nBody text.\n\n#gaming #shorts #neon",
+    publishedAt: "2026-11-28T10:15:00Z",
+    htmlUrl: "https://github.com/Jmoon028/my-hyperframes-videos/releases/tag/v20261128-1015-gaming-30s",
+    prerelease: false,
+    assets: [{ name: "video.mp4", size: 5242880, downloadUrl: "https://example.test/video.mp4" }],
+  });
+
+  const before = calls.filter((call) => call.path.endsWith("/releases")).length;
+  const second = await get("/releases", { env });
+  const cached = await second.json();
+  assert.equal(cached.cached, true);
+  assert.equal(calls.filter((call) => call.path.endsWith("/releases")).length, before, "cache hit must not hit GitHub");
+});
+
+test("upstream: an unreachable GitHub is a 502, not a crash", async () => {
+  const { env } = makeEnv({ GITHUB_API: "http://127.0.0.1:9" });
+  const res = await post({ prompt: "ok" }, { env });
+  assert.equal(res.status, 502);
+  assert.equal((await res.json()).error.code, "upstream_unreachable");
+
+  const status = await get("/status", { env });
+  assert.equal(status.status, 502);
+  const releases = await get("/releases", { env });
+  assert.equal(releases.status, 502);
+});

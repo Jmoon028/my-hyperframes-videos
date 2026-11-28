@@ -91,39 +91,42 @@ for (const c of cases) {
   });
 }
 
-test("studio: one prompt box starts the workflow", () => {
+test("studio: one prompt box starts a run through the Worker", () => {
   assert.match(app, /placeholder="Describe the video you want to make\.\.\."/);
   assert.match(app, /✨ Generate Video/);
-  assert.match(app, /\/actions\/workflows\/" \+ WORKFLOW \+ "\/dispatches/);
-  assert.match(app, /JSON\.stringify\(\{ ref: "main", inputs: \{ prompt: prompt \} \}\)/);
+  assert.match(app, /fetch\(api\("\/dispatch"\)/);
+  assert.match(app, /duration: duration, fps: fps, resolution: resolution, mode: mode/);
   assert.ok(!app.includes('name="niche"'), "niche picker should be gone");
-  assert.ok(!app.includes('name="duration"'), "duration picker should be gone");
   assert.ok(!app.includes("npx hyperframes render"), "CLI command block should be gone");
 });
 
-test("studio: token stays in localStorage and only leaves for api.github.com", () => {
-  assert.match(app, /var PAT_KEY = "mlai-gh-pat"/);
-  assert.match(app, /localStorage\.setItem\(PAT_KEY, value\)/);
-  const fetches = [...app.matchAll(/fetch\(\s*"([^"]+)"/g)].map((m) => m[1]);
-  for (const url of fetches) {
-    assert.ok(
-      url.includes("api.github.com") || url.includes("REPO"),
-      `unexpected fetch target: ${url}`
-    );
+test("studio: no GitHub token or API key reaches the browser", () => {
+  assert.match(app, /var WORKER_URL = ""/);
+  for (const needle of ["PAT_KEY", "Personal access token", "ghp_", "github_pat_", "Authorization"]) {
+    assert.ok(!app.includes(needle), `app.html still carries the token flow: ${needle}`);
   }
-  const absolute = fetches.filter((u) => u.startsWith("http"));
-  for (const url of absolute) {
-    assert.ok(url.startsWith("https://api.github.com/"), `token would be sent to ${url}`);
-  }
+  assert.match(app, /https:\/\/api\.github\.com\/repos\/" \+ REPO \+ "\/releases/, "releases keep the direct fallback");
+  assert.match(app, /fetchReleases\(api\("\/releases"\)\)/, "releases go through the Worker when it is configured");
 });
 
-test("studio: polls the run and reloads out/video.mp4 when it completes", () => {
-  assert.match(app, /\/actions\/workflows\/" \+ WORKFLOW \+\s*"\/runs\?event=workflow_dispatch/);
+test("studio: polls the Worker and reloads out/video.mp4 when it completes", () => {
+  assert.match(app, /fetch\(api\("\/status"/);
   assert.match(app, /run\.status === "completed"/);
   assert.match(app, /run\.conclusion === "success"/);
   assert.match(app, /video\.src = "out\/video\.mp4\?t=" \+ Date\.now\(\)/);
   assert.match(app, /var POLL_MS = 10000/);
   assert.match(app, /var POLL_LIMIT_MS = 45 \* 60 \* 1000/);
+});
+
+test("studio: Free vs Pro and the extend counter come from the Worker", () => {
+  assert.match(app, /var PRO_CODE_KEY = "mlai-pro-code"/);
+  assert.match(app, /var EXTEND_LIMIT = 3/);
+  assert.match(app, /dryRun: true, fps: 60, resolution: "1440x2560", proCode: code/);
+  assert.match(app, /"➕ Extend \(" \+ extendRemaining \+ "\/" \+ EXTEND_LIMIT \+ "\)"/);
+  assert.match(app, /id="seg-fps"/);
+  assert.match(app, /id="seg-resolution"/);
+  assert.match(app, /data-value="1440x2560"/);
+  assert.match(app, /applyQuota\(res\.payload\.quota\)/);
 });
 
 test("studio: keeps the player, the releases gallery and the QR support", () => {

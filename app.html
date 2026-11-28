@@ -412,6 +412,91 @@
         }
       }
 
+      .options {
+        display: grid;
+        gap: var(--s-4);
+        margin-top: var(--s-5);
+      }
+      .options fieldset + fieldset {
+        margin-top: 0;
+      }
+      @media (min-width: 560px) {
+        .options {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: var(--s-3);
+        }
+        .options legend {
+          margin-bottom: var(--s-2);
+        }
+      }
+      .seg {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--s-1);
+      }
+      .seg button {
+        flex: 1 1 auto;
+        min-height: 44px;
+        padding: var(--s-2) var(--s-3);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-1);
+        background: var(--surface-2);
+        color: var(--muted);
+        font: inherit;
+        font-size: var(--step--1);
+        font-weight: 600;
+        cursor: pointer;
+        transition: border-color 160ms ease-out, background-color 160ms ease-out;
+      }
+      .seg button:hover {
+        border-color: var(--border-strong);
+        color: var(--ink);
+      }
+      .seg button[aria-pressed="true"] {
+        border-color: var(--accent);
+        background: rgba(0, 245, 196, 0.14);
+        color: var(--ink);
+      }
+      .seg button.is-locked {
+        border-style: dashed;
+      }
+      .pro-tag {
+        display: inline-block;
+        margin-left: 4px;
+        padding: 0 6px;
+        border-radius: 999px;
+        background: rgba(255, 45, 149, 0.18);
+        color: #ffb3d4;
+        font-size: 0.68em;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        vertical-align: middle;
+      }
+      .plan-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--s-2);
+        margin-top: var(--s-4);
+        font-size: var(--step--1);
+        color: var(--muted);
+      }
+      .badge {
+        font-family: var(--font-mono);
+        font-size: 0.7rem;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        padding: 2px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        color: var(--muted);
+      }
+      .badge.is-pro {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
       .hint {
         margin-top: var(--s-2);
         font-size: var(--step--1);
@@ -489,6 +574,7 @@
         border-bottom: 1px solid var(--border);
         position: sticky;
         top: 0;
+        z-index: 2;
         background: var(--surface);
       }
       .dialog-head h2 {
@@ -733,17 +819,59 @@
                 ></textarea>
               </div>
               <p class="hint" id="prompt-hint">
-                Mention the topic, the hook and the mood. Every run renders 1080 × 1920, at least
-                30 seconds, with voiceover, then opens a GitHub Release.
+                Mention the topic, the hook and the mood. Every run renders a vertical video of at
+                least 30 seconds with voiceover, then opens a GitHub Release.
               </p>
+
+              <div class="options">
+                <fieldset>
+                  <legend>Length</legend>
+                  <div class="seg" role="group" aria-label="Video length" id="seg-duration">
+                    <button type="button" data-value="30" aria-pressed="true">30s</button>
+                    <button type="button" data-value="45" aria-pressed="false">45s</button>
+                    <button type="button" data-value="60" aria-pressed="false">60s</button>
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>Frame rate</legend>
+                  <div class="seg" role="group" aria-label="Frame rate" id="seg-fps">
+                    <button type="button" data-value="30" aria-pressed="true">30 fps</button>
+                    <button type="button" data-value="60" aria-pressed="false">
+                      60 fps<span class="pro-tag">Pro</span>
+                    </button>
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>Resolution</legend>
+                  <div class="seg" role="group" aria-label="Resolution" id="seg-resolution">
+                    <button type="button" data-value="1080x1920" aria-pressed="true">
+                      1080 × 1920
+                    </button>
+                    <button type="button" data-value="1440x2560" aria-pressed="false">
+                      1440 × 2560<span class="pro-tag">Pro</span>
+                    </button>
+                  </div>
+                </fieldset>
+              </div>
+
+              <p class="plan-line">
+                <span class="badge" id="plan-badge">Free</span>
+                <span id="plan-note">60 fps and 1440 × 2560 unlock with a Pro code.</span>
+                <button class="btn btn--ghost" type="button" data-open="support-dialog" id="unlock-pro">
+                  Unlock Pro
+                </button>
+              </p>
+
               <div class="prompt-actions">
                 <button class="btn btn--primary" type="button" id="generate">
                   ✨ Generate Video
                 </button>
-                <button class="btn" type="button" data-open="settings-dialog" id="open-settings">
-                  Settings
-                </button>
+                <button class="btn" type="button" id="extend">➕ Extend (3/3)</button>
               </div>
+              <p class="hint" id="extend-hint">
+                Extend adds scenes to the last video instead of starting a new one. Three extends
+                per device every five hours.
+              </p>
             </div>
 
             <div class="panel">
@@ -831,7 +959,7 @@
     <dialog id="support-dialog" aria-labelledby="support-title">
       <div class="dialog-head">
         <div>
-          <h2 id="support-title">Support the studio</h2>
+          <h2 id="support-title" tabindex="-1">Support the studio</h2>
           <p id="support-sub">Scan the code with an e-wallet app. No numbers, no forms.</p>
         </div>
         <button class="icon-btn" type="button" data-close aria-label="Close support">
@@ -859,48 +987,35 @@
             </div>
           </div>
         </div>
+        <fieldset id="pro-unlock">
+          <legend>Unlock Pro</legend>
+          <p>
+            A tip unlocks 60 fps and 1440 × 2560 renders. Send the confirmation from your e-wallet,
+            and the code you get back goes here. It stays in this browser only.
+          </p>
+          <div class="prompt-field">
+            <label class="field-label" for="pro-code">Pro code</label>
+            <input
+              id="pro-code"
+              type="password"
+              inputmode="text"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="Paste the code you were sent"
+            />
+          </div>
+          <div class="form-actions">
+            <button class="btn btn--primary" type="button" id="claim-pro">Unlock Pro</button>
+            <button class="btn" type="button" id="drop-pro">Back to Free</button>
+          </div>
+          <p id="pro-status" role="status" aria-live="polite"></p>
+        </fieldset>
         <p>
           The QR codes are the only payment path here — the studio never asks for a phone number,
           an OTP or a login. If a code does not load, the card says so instead of showing a blank
           square.
         </p>
-      </div>
-    </dialog>
-
-    <dialog id="settings-dialog" aria-labelledby="settings-title">
-      <div class="dialog-head">
-        <h2 id="settings-title">GitHub token</h2>
-        <button class="icon-btn" type="button" data-close aria-label="Close settings">
-          &times;
-        </button>
-      </div>
-      <div class="dialog-body">
-        <p>
-          The Generate button starts the <code>generate-video.yml</code> workflow on this
-          repository. That needs a token with <strong>Actions: read and write</strong> and
-          <strong>Contents: read</strong>.
-        </p>
-        <div class="prompt-field">
-          <label class="field-label" for="pat">Personal access token</label>
-          <input
-            id="pat"
-            type="password"
-            inputmode="text"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            placeholder="github_pat_… or ghp_…"
-          />
-        </div>
-        <p>
-          Stored in this browser's localStorage only and sent to <code>api.github.com</code>. Use
-          Clear to remove it from this device.
-        </p>
-        <div class="form-actions">
-          <button class="btn btn--primary" type="button" id="save-pat">Save token</button>
-          <button class="btn" type="button" id="clear-pat">Clear</button>
-        </div>
-        <p id="settings-status" role="status" aria-live="polite"></p>
       </div>
     </dialog>
 
@@ -916,17 +1031,39 @@
         var runDot = document.getElementById("run-dot");
         var runStatus = document.getElementById("run-status");
         var runDetail = document.getElementById("run-detail");
-        var settingsDialog = document.getElementById("settings-dialog");
-        var patInput = document.getElementById("pat");
-        var savePat = document.getElementById("save-pat");
-        var clearPat = document.getElementById("clear-pat");
-        var settingsStatus = document.getElementById("settings-status");
+        var extendBtn = document.getElementById("extend");
+        var extendHint = document.getElementById("extend-hint");
+        var supportDialog = document.getElementById("support-dialog");
+        var proInput = document.getElementById("pro-code");
+        var claimPro = document.getElementById("claim-pro");
+        var dropPro = document.getElementById("drop-pro");
+        var proStatus = document.getElementById("pro-status");
+        var planBadge = document.getElementById("plan-badge");
+        var planNote = document.getElementById("plan-note");
+        var segDuration = document.getElementById("seg-duration");
+        var segFps = document.getElementById("seg-fps");
+        var segResolution = document.getElementById("seg-resolution");
 
         var REPO = "Jmoon028/my-hyperframes-videos";
-        var WORKFLOW = "generate-video.yml";
-        var PAT_KEY = "mlai-gh-pat";
+        // Public proxy that holds the GitHub token (worker/index.js, wrangler.toml).
+        // Paste the URL `npx wrangler deploy` prints, e.g.
+        // "https://hyperframes-studio.<your-subdomain>.workers.dev". While it is empty
+        // Generate explains the gap and releases read api.github.com directly.
+        var WORKER_URL = "";
+        var PRO_CODE_KEY = "mlai-pro-code";
+        var DURATION_KEY = "mlai-duration";
+        var FPS_KEY = "mlai-fps";
+        var RESOLUTION_KEY = "mlai-resolution";
         var POLL_MS = 10000;
         var POLL_LIMIT_MS = 45 * 60 * 1000;
+        var EXTEND_LIMIT = 3;
+
+        var duration = 30;
+        var fps = 30;
+        var resolution = "1080x1920";
+        var extendRemaining = EXTEND_LIMIT;
+        var busy = false;
+        var releasesLoaded = false;
 
         function setStatus(state, message, detail) {
           runStatus.textContent = message;
@@ -934,41 +1071,39 @@
           if (detail !== undefined) runDetail.textContent = detail;
         }
 
-        // ---- GitHub token, kept in localStorage on this device only ----
-        function readPat() {
+        // ---- device settings: Pro code and render choices, localStorage only ----
+        function readLocal(key, fallback) {
           try {
-            return localStorage.getItem(PAT_KEY) || "";
+            var value = localStorage.getItem(key);
+            return value === null ? fallback : value;
           } catch (err) {
-            return "";
+            return fallback;
           }
         }
 
-        function writePat(value) {
+        function writeLocal(key, value) {
           try {
-            if (value) localStorage.setItem(PAT_KEY, value);
-            else localStorage.removeItem(PAT_KEY);
+            if (value === "" || value === null) localStorage.removeItem(key);
+            else localStorage.setItem(key, String(value));
           } catch (err) {
-            settingsStatus.textContent = "This browser blocks localStorage, so the token cannot be saved.";
+            /* private mode: the choice lasts for this page view only */
           }
         }
 
-        function ghHeaders(pat) {
-          return {
-            Accept: "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-            Authorization: "Bearer " + pat
-          };
+        function proCode() {
+          return readLocal(PRO_CODE_KEY, "");
         }
 
-        var pendingPrompt = "";
+        function isPro() {
+          return proCode() !== "";
+        }
 
-        function openSettingsDialog(message) {
-          patInput.value = readPat();
-          settingsStatus.textContent = message || "";
-          if (typeof settingsDialog.showModal === "function") settingsDialog.showModal();
-          else settingsDialog.setAttribute("open", "");
-          setPageInert(true);
-          patInput.focus();
+        function workerBase() {
+          return WORKER_URL.replace(/\/+$/, "");
+        }
+
+        function api(pathname) {
+          return workerBase() + pathname;
         }
 
         function closeDialog(dlg) {
@@ -976,85 +1111,255 @@
           else dlg.removeAttribute("open");
         }
 
-        savePat.addEventListener("click", function () {
-          var value = patInput.value.trim();
-          if (!value) {
-            settingsStatus.textContent = "Paste a token first.";
+        function openSupport(message) {
+          proStatus.textContent = message || "";
+          if (typeof supportDialog.showModal === "function") supportDialog.showModal();
+          else supportDialog.setAttribute("open", "");
+          setPageInert(true);
+          var heading = supportDialog.querySelector(".dialog-head h2");
+          if (heading) heading.focus();
+          supportDialog.scrollTop = 0;
+        }
+
+        // ---- controls ----
+        function markSeg(group, value) {
+          group.querySelectorAll("button").forEach(function (btn) {
+            btn.setAttribute("aria-pressed", btn.dataset.value === String(value) ? "true" : "false");
+          });
+        }
+
+        function renderPlan() {
+          var pro = isPro();
+          planBadge.textContent = pro ? "Pro" : "Free";
+          planBadge.className = "badge" + (pro ? " is-pro" : "");
+          planNote.textContent = pro
+            ? "60 fps and 1440 × 2560 are unlocked on this device."
+            : "60 fps and 1440 × 2560 unlock with a Pro code.";
+          [segFps, segResolution].forEach(function (group) {
+            group.querySelectorAll("button").forEach(function (btn) {
+              var wantsPro = btn.dataset.value === "60" || btn.dataset.value === "1440x2560";
+              btn.classList.toggle("is-locked", wantsPro && !pro);
+            });
+          });
+        }
+
+        function renderActions() {
+          generateBtn.disabled = busy;
+          extendBtn.disabled = busy || extendRemaining === 0;
+          extendBtn.textContent = "➕ Extend (" + extendRemaining + "/" + EXTEND_LIMIT + ")";
+          extendHint.textContent =
+            extendRemaining === 0
+              ? "No extends left today. Three per device every five hours, then Generate a new video."
+              : "Extend adds scenes to the last video instead of starting a new one. " +
+                extendRemaining + " of " + EXTEND_LIMIT + " left in the current five-hour window.";
+        }
+
+        function setBusy(on) {
+          busy = on;
+          renderActions();
+        }
+
+        function applyQuota(quota) {
+          if (quota && typeof quota.remaining === "number") {
+            extendRemaining = Math.max(0, Math.min(EXTEND_LIMIT, quota.remaining));
+            renderActions();
+          }
+        }
+
+        function wireSeg(group, needsPro, label) {
+          group.addEventListener("click", function (event) {
+            var btn = event.target.closest("button");
+            if (!btn) return;
+            var value = btn.dataset.value;
+            if (needsPro(value) && !isPro()) {
+              openSupport("Enter the Pro code to use " + label(value) + ".");
+              return;
+            }
+            if (group === segDuration) {
+              duration = Number(value);
+              writeLocal(DURATION_KEY, value);
+            } else if (group === segFps) {
+              fps = Number(value);
+              writeLocal(FPS_KEY, value);
+            } else {
+              resolution = value;
+              writeLocal(RESOLUTION_KEY, value);
+            }
+            markSeg(group, value);
+          });
+        }
+
+        wireSeg(segDuration, function () {
+          return false;
+        }, function () {
+          return "";
+        });
+        wireSeg(segFps, function (value) {
+          return value === "60";
+        }, function () {
+          return "60 fps";
+        });
+        wireSeg(segResolution, function (value) {
+          return value === "1440x2560";
+        }, function () {
+          return "1440 × 2560";
+        });
+
+        claimPro.addEventListener("click", function () {
+          var code = proInput.value.trim();
+          if (!code) {
+            proStatus.textContent = "Paste the code from your tip confirmation first.";
+            proInput.focus();
             return;
           }
-          writePat(value);
-          settingsStatus.textContent = "Token saved on this device.";
-          patInput.value = value;
-          if (pendingPrompt) {
-            var queued = pendingPrompt;
-            pendingPrompt = "";
-            closeDialog(settingsDialog);
-            dispatch(queued);
+          if (!WORKER_URL) {
+            proStatus.textContent = "The studio proxy is not deployed yet, so codes cannot be checked.";
+            return;
           }
+          claimPro.disabled = true;
+          proStatus.textContent = "Checking the code…";
+          fetch(api("/dispatch"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ dryRun: true, fps: 60, resolution: "1440x2560", proCode: code })
+          })
+            .then(function (r) {
+              return r
+                .json()
+                .catch(function () {
+                  return {};
+                })
+                .then(function (payload) {
+                  return { ok: r.ok, status: r.status, payload: payload };
+                });
+            })
+            .then(function (res) {
+              claimPro.disabled = false;
+              if (res.ok && res.payload.pro) {
+                writeLocal(PRO_CODE_KEY, code);
+                proInput.value = code;
+                proStatus.textContent = "Pro unlocked on this device.";
+                renderPlan();
+                return;
+              }
+              var error = res.payload.error || {};
+              proStatus.textContent = error.message || "That code did not work (" + res.status + ").";
+            })
+            .catch(function () {
+              claimPro.disabled = false;
+              proStatus.textContent = "Could not reach the studio proxy. Check the connection and try again.";
+            });
         });
 
-        clearPat.addEventListener("click", function () {
-          writePat("");
-          patInput.value = "";
-          settingsStatus.textContent = "Token removed from this device.";
+        dropPro.addEventListener("click", function () {
+          writeLocal(PRO_CODE_KEY, "");
+          writeLocal(FPS_KEY, 30);
+          writeLocal(RESOLUTION_KEY, "1080x1920");
+          proInput.value = "";
+          fps = 30;
+          resolution = "1080x1920";
+          markSeg(segFps, 30);
+          markSeg(segResolution, "1080x1920");
+          proStatus.textContent = "Back to Free: 30 fps at 1080 × 1920.";
+          renderPlan();
         });
 
-        // ---- generate ----
+        // ---- generate / extend ----
         var pollTimer = null;
         var pollStart = 0;
         var dispatchedAt = 0;
 
-        function dispatch(prompt) {
-          var pat = readPat();
-          if (!pat) {
-            pendingPrompt = prompt;
-            openSettingsDialog("Add a GitHub token once, then Generate starts the run.");
+        function errorText(payload, status) {
+          var error = (payload && payload.error) || {};
+          var code = error.code || "http_" + status;
+          if (code === "rate_limited") {
+            var reset = error.details && error.details.resetAt ? Date.parse(error.details.resetAt) : NaN;
+            return {
+              code: code,
+              text:
+                "You have used all " + EXTEND_LIMIT + " extends for now." +
+                (isFinite(reset) ? " The next one frees up around " + new Date(reset).toLocaleTimeString() + "." : "")
+            };
+          }
+          return { code: code, text: error.message || "The studio proxy answered " + status + "." };
+        }
+
+        function send(mode) {
+          if (busy) return;
+          var prompt = promptBox.value.trim();
+          if (!prompt) {
+            promptHint.textContent = "Write what the video should be about first.";
+            promptBox.focus();
             return;
           }
-          generateBtn.disabled = true;
-          setStatus("running", "Starting the run on GitHub Actions…", "");
+          if (!WORKER_URL) {
+            setStatus(
+              "error",
+              "The studio proxy is not deployed yet.",
+              "Set WORKER_URL in app.html to the Worker URL from npx wrangler deploy, then reload."
+            );
+            return;
+          }
+          promptHint.textContent =
+            mode === "extend"
+              ? "Extend keeps the last video and appends the scenes you describe."
+              : "Every run renders " + resolution + ", at least 30 seconds, with voiceover, then opens a GitHub Release.";
 
-          var headers = ghHeaders(pat);
-          headers["Content-Type"] = "application/json";
+          setBusy(true);
+          setStatus("running", mode === "extend" ? "Adding scenes to the last video…" : "Starting the run…");
 
-          fetch(
-            "https://api.github.com/repos/" + REPO + "/actions/workflows/" + WORKFLOW + "/dispatches",
-            {
-              method: "POST",
-              headers: headers,
-              body: JSON.stringify({ ref: "main", inputs: { prompt: prompt } })
-            }
-          )
+          var body = { prompt: prompt, duration: duration, fps: fps, resolution: resolution, mode: mode };
+          if (proCode()) body.proCode = proCode();
+
+          var headers = {
+            "Content-Type": "application/json",
+            "Idempotency-Key": "studio-" + mode + "-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8)
+          };
+
+          fetch(api("/dispatch"), { method: "POST", headers: headers, body: JSON.stringify(body) })
             .then(function (r) {
-              if (r.status === 204 || r.ok) return;
-              return r.text().then(function (body) {
-                var msg;
-                if (r.status === 401) {
-                  msg = "GitHub rejected the token (401). Open Settings and paste a valid one.";
-                } else if (r.status === 403) {
-                  msg = "That token cannot run Actions on " + REPO + " (403). It needs Actions: read and write.";
-                } else if (r.status === 404) {
-                  msg = "Workflow " + WORKFLOW + " is not on main yet (404). Push it, then try again.";
-                } else {
-                  msg = "GitHub answered " + r.status + ": " + body.slice(0, 160);
-                }
-                throw new Error(msg);
-              });
+              return r
+                .json()
+                .catch(function () {
+                  return {};
+                })
+                .then(function (payload) {
+                  return { ok: r.ok, status: r.status, payload: payload };
+                });
             })
-            .then(function () {
-              dispatchedAt = Date.now();
+            .then(function (res) {
+              if (!res.ok) {
+                var described = errorText(res.payload, res.status);
+                if (described.code === "pro_required" || described.code === "invalid_pro_code" || described.code === "pro_unavailable") {
+                  setBusy(false);
+                  setStatus("error", "Pro is not unlocked.", described.text);
+                  openSupport(described.text);
+                  return;
+                }
+                if (described.code === "rate_limited") {
+                  extendRemaining = 0;
+                  setBusy(false);
+                  setStatus("error", "Extend limit reached.", described.text);
+                  return;
+                }
+                setBusy(false);
+                setStatus("error", "Could not start the run.", described.text);
+                return;
+              }
+              applyQuota(res.payload.quota);
+              dispatchedAt = res.payload.dispatchedAt ? Date.parse(res.payload.dispatchedAt) : Date.now();
               setStatus(
                 "running",
-                "Run queued. Watching GitHub Actions…",
+                mode === "extend" ? "Extend queued. Watching GitHub Actions…" : "Run queued. Watching GitHub Actions…",
                 "Started at " + new Date().toLocaleTimeString() + ". The player swaps in the new render when the run finishes."
               );
               startPolling();
             })
             .catch(function (err) {
-              generateBtn.disabled = false;
-              var message = err.message || "Unknown error";
+              setBusy(false);
+              var message = (err && err.message) || "Unknown error";
               if (/failed to fetch|load failed|networkerror/i.test(message)) {
-                message = "Could not reach api.github.com from this browser. Check the connection or an ad blocker.";
+                message = "Could not reach the studio proxy. Check the connection or an ad blocker.";
               }
               setStatus("error", "Could not start the run.", message);
             });
@@ -1063,7 +1368,7 @@
         function startPolling() {
           clearInterval(pollTimer);
           pollStart = Date.now();
-          generateBtn.disabled = true;
+          setBusy(true);
           pollTimer = setInterval(poll, POLL_MS);
           setTimeout(poll, 4000);
         }
@@ -1071,39 +1376,27 @@
         function stopPolling() {
           clearInterval(pollTimer);
           pollTimer = null;
-          generateBtn.disabled = false;
+          setBusy(false);
         }
 
         function poll() {
-          var pat = readPat();
-          if (!pat) {
-            stopPolling();
-            setStatus("error", "Token removed, so the run cannot be watched.", "Paste a token in Settings and generate again.");
-            return;
-          }
           if (Date.now() - pollStart > POLL_LIMIT_MS) {
             stopPolling();
             setStatus("error", "Stopped watching after 45 minutes.", "Open the Actions tab to check the run.");
             return;
           }
-          fetch(
-            "https://api.github.com/repos/" + REPO + "/actions/workflows/" + WORKFLOW +
-              "/runs?event=workflow_dispatch&per_page=5",
-            { headers: ghHeaders(pat) }
-          )
+          fetch(api("/status" + (dispatchedAt ? "?after=" + dispatchedAt : "")))
             .then(function (r) {
               if (!r.ok) throw new Error("HTTP " + r.status);
               return r.json();
             })
             .then(function (data) {
-              var runs = (data.workflow_runs || []).filter(function (run) {
-                return new Date(run.created_at).getTime() >= dispatchedAt - 120000;
-              });
-              if (!runs.length) {
+              applyQuota(data.quota);
+              var run = data.run;
+              if (!run) {
                 setStatus("running", "Queued — waiting for the runner…");
                 return;
               }
-              var run = runs[0];
               if (run.status === "completed") {
                 stopPolling();
                 if (run.conclusion === "success") {
@@ -1111,21 +1404,21 @@
                   reloadVideo();
                   releasesLoaded = false;
                 } else {
-                  setStatus("error", "Run " + run.conclusion + ".", "Details: " + run.html_url);
+                  setStatus("error", "Run " + run.conclusion + ".", "Details: " + run.htmlUrl);
                 }
               } else if (run.status === "in_progress") {
                 setStatus(
                   "running",
-                  "Agent running — run #" + run.run_number + "…",
-                  "Started at " + new Date(run.run_started_at || run.created_at).toLocaleTimeString() +
+                  "Agent running — run #" + run.runNumber + "…",
+                  "Started at " + new Date(run.startedAt || run.createdAt).toLocaleTimeString() +
                     ". out/video.mp4 reloads here automatically when it finishes."
                 );
               } else {
-                setStatus("running", "Queued — waiting for a runner…", "Run #" + run.run_number + ".");
+                setStatus("running", "Queued — waiting for a runner…", "Run #" + run.runNumber + ".");
               }
             })
             .catch(function (err) {
-              setStatus("error", "Could not read the run status.", err.message + " — check the Actions tab.");
+              setStatus("error", "Could not read the run status.", (err.message || "Unknown error") + " — check the Actions tab.");
             });
         }
 
@@ -1137,15 +1430,11 @@
         }
 
         generateBtn.addEventListener("click", function () {
-          var prompt = promptBox.value.trim();
-          if (!prompt) {
-            promptHint.textContent = "Write what the video should be about first.";
-            promptBox.focus();
-            return;
-          }
-          promptHint.textContent =
-            "Every run renders 1080 × 1920, at least 30 seconds, with voiceover, then opens a GitHub Release.";
-          dispatch(prompt);
+          send("new");
+        });
+
+        extendBtn.addEventListener("click", function () {
+          send("extend");
         });
 
         // ---- dialogs ----
@@ -1190,10 +1479,7 @@
             var dlg = document.getElementById(btn.dataset.open);
             if (!dlg) return;
             if (btn.dataset.open === "releases-dialog") loadReleases();
-            if (dlg.id === "settings-dialog") {
-              patInput.value = readPat();
-              settingsStatus.textContent = "";
-            }
+            if (dlg.id === "support-dialog") proStatus.textContent = "";
             if (typeof dlg.showModal === "function") dlg.showModal();
             else dlg.setAttribute("open", "");
             setPageInert(true);
@@ -1206,7 +1492,6 @@
         });
 
         // ---- releases ----
-        var releasesLoaded = false;
         var status = document.getElementById("releases-status");
         var list = document.getElementById("release-list");
 
@@ -1214,19 +1499,23 @@
           var li = document.createElement("li");
           li.className = "release";
 
+          var htmlUrl = rel.htmlUrl || rel.html_url;
+          var tag = rel.tagName || rel.tag_name;
+          var published = rel.publishedAt || rel.published_at;
+
           var a = document.createElement("a");
-          a.href = rel.html_url;
-          a.textContent = rel.name || rel.tag_name;
+          a.href = htmlUrl;
+          a.textContent = rel.name || tag;
           li.appendChild(a);
 
           var meta = document.createElement("span");
           meta.className = "release-meta";
-          var when = rel.published_at ? new Date(rel.published_at).toLocaleDateString() : "unpublished";
+          var when = published ? new Date(published).toLocaleDateString() : "unpublished";
           var size = 0;
           (rel.assets || []).forEach(function (asset) {
             size += asset.size || 0;
           });
-          meta.textContent = rel.tag_name + " · " + when + (size ? " · " + (size / 1048576).toFixed(1) + " MB" : "");
+          meta.textContent = tag + " · " + when + (size ? " · " + (size / 1048576).toFixed(1) + " MB" : "");
           li.appendChild(meta);
 
           if (rel.body) {
@@ -1238,16 +1527,26 @@
           return li;
         }
 
-        function loadReleases() {
-          if (releasesLoaded) return;
-          releasesLoaded = true;
-          fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=20", {
-            headers: { Accept: "application/vnd.github+json" }
-          })
+        function fetchReleases(url) {
+          return fetch(url, { headers: { Accept: "application/vnd.github+json" } })
             .then(function (r) {
               if (!r.ok) throw new Error("HTTP " + r.status);
               return r.json();
             })
+            .then(function (data) {
+              return Array.isArray(data) ? data : data.releases || [];
+            });
+        }
+
+        function loadReleases() {
+          if (releasesLoaded) return;
+          releasesLoaded = true;
+          var direct = "https://api.github.com/repos/" + REPO + "/releases?per_page=20";
+          var request = WORKER_URL ? fetchReleases(api("/releases")).catch(function () {
+            return fetchReleases(direct);
+          }) : fetchReleases(direct);
+
+          request
             .then(function (rels) {
               list.textContent = "";
               if (!rels.length) {
@@ -1282,8 +1581,37 @@
         });
 
         // ---- initial state ----
-        if (!readPat()) {
-          setStatus("", "Idle — nothing running.", "Add your GitHub token once in Settings, then Generate starts the run.");
+        duration = [30, 45, 60].indexOf(Number(readLocal(DURATION_KEY, 30))) === -1 ? 30 : Number(readLocal(DURATION_KEY, 30));
+        fps = Number(readLocal(FPS_KEY, 30)) === 60 ? 60 : 30;
+        resolution = readLocal(RESOLUTION_KEY, "1080x1920") === "1440x2560" ? "1440x2560" : "1080x1920";
+        if (!isPro()) {
+          fps = 30;
+          resolution = "1080x1920";
+        }
+        markSeg(segDuration, duration);
+        markSeg(segFps, fps);
+        markSeg(segResolution, resolution);
+        renderPlan();
+        renderActions();
+        setStatus(
+          "",
+          "Idle — nothing running.",
+          WORKER_URL
+            ? "Describe the video, then Generate. Only the prompt and your choices leave this page."
+            : "The studio proxy is not deployed yet; set WORKER_URL in app.html to the Worker URL from npx wrangler deploy."
+        );
+
+        if (WORKER_URL) {
+          fetch(api("/status"))
+            .then(function (r) {
+              return r.ok ? r.json() : null;
+            })
+            .then(function (data) {
+              if (data) applyQuota(data.quota);
+            })
+            .catch(function () {
+              /* quota stays at the default until the first dispatch */
+            });
         }
 
         // ---- service worker ----

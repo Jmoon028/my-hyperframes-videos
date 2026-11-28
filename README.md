@@ -10,7 +10,8 @@ Releases. The studio page is `app.html`; the current cut is `out/video.mp4`.
 
 | File | Purpose |
 | --- | --- |
-| `app.html` | Studio: one prompt box, Generate button, live run status, preview player, video history, QR support |
+| `app.html` | Studio: one prompt box, Generate / Extend, live run status, preview player, video history, QR support |
+| `worker/index.js`, `wrangler.toml` | Public proxy: dispatch, run status, releases; holds the GitHub token |
 | `index.html` | The HyperFrames composition that gets rendered |
 | `.github/workflows/generate-video.yml` | Manual workflow: takes a prompt and starts the ML AI Code agent on this repo |
 | `AGENTS.md` | Repo rules: local GSAP, 30s minimum, `out/post.txt`, `gh release create` |
@@ -20,24 +21,44 @@ Releases. The studio page is `app.html`; the current cut is `out/video.mp4`.
 
 ## Generate from the page
 
-`app.html` asks for one thing: what the video should be. Press **✨ Generate Video**
-and it dispatches `.github/workflows/generate-video.yml` on `main` with that prompt,
-then watches the run and reloads `out/video.mp4` when it finishes.
+`app.html` asks for one thing: what the video should be, plus length, frame rate and
+resolution. **✨ Generate Video** and **➕ Extend (3/3)** both go through the Worker in
+`worker/`, which dispatches `.github/workflows/generate-video.yml` on `main` and then
+watches the run; the player reloads `out/video.mp4` when it finishes.
 
-Two repository secrets are needed (Settings → Secrets and variables → Actions):
+Visitors never handle a token. The Worker holds the GitHub credential:
 
-| Secret | Value |
+| What | Where |
 | --- | --- |
-| `MLAI_API_KEY` | An ML AI Code API key (`mlai_sk_…`, Settings → API keys) |
-| `MLAI_ROUTINE_ID` | The id of an ML AI Code routine, trigger **API**, project this repo |
+| `GH_TOKEN` | Worker secret: fine-grained PAT, this repo only, **Actions: read and write** |
+| `PRO_CODES` | Worker secret: comma-separated codes that unlock 60 fps and 1440×2560 |
+| `MLAI_API_KEY` | Repository secret for the workflow |
+| `MLAI_ROUTINE_ID` | Repository secret: an ML AI Code routine, trigger **API**, project this repo |
 
-The routine receives the prompt plus the `AGENTS.md` contract and does the work on its
-own computer: render 1080×1920 at 30s or more with local GSAP and voiceover, write
+The routine receives the prompt, the render spec and the `AGENTS.md` contract and does the
+work on its own computer: render at the chosen size with local GSAP and voiceover, write
 `out/post.txt`, commit `out/video.mp4`, then `gh release create`.
 
-The page itself needs a GitHub token with **Actions: read and write** and
-**Contents: read** on this repo; it is pasted once in the page's Settings dialog and
-kept in that browser's `localStorage` only.
+### Deploy the proxy
+
+```bash
+npx wrangler kv namespace create RATE     # paste the id into wrangler.toml
+npx wrangler secret put GH_TOKEN
+npx wrangler secret put PRO_CODES
+npx wrangler deploy                      # copy the printed URL
+```
+
+Paste that URL into `var WORKER_URL` near the top of the script in `app.html`. While it is
+empty, Generate says the proxy is missing and the Releases list reads `api.github.com`
+directly.
+
+Routes (CORS: `https://jmoon028.github.io`, `http://localhost:3000`):
+
+| Route | Purpose |
+| --- | --- |
+| `POST /dispatch` | `{prompt, duration, fps, resolution, mode, proCode}` → dispatches the workflow. Extends are capped at 3 per IP per 5-hour window; `Idempotency-Key` replays a dispatch instead of repeating it; `{dryRun: true, fps: 60, proCode}` checks a Pro code without spending anything |
+| `GET /status?after=<ms>` | Latest `workflow_dispatch` run plus the caller's extend quota |
+| `GET /releases` | Public release list, cached two minutes |
 
 ## First render
 
