@@ -249,7 +249,7 @@ test("extend: a rejected dispatch gives the slot back", async () => {
   upstream.dispatchStatus = 422;
   upstream.dispatchBody = "Invalid request: prompt too long";
   const failed = await post({ prompt: "add a scene", mode: "extend" }, { env });
-  assert.equal(failed.status, 400);
+  assert.equal(failed.status, 422, "GitHub's own 4xx status reaches the caller");
   const body = await failed.json();
   assert.equal(body.error.code, "dispatch_rejected");
   assert.match(body.error.details, /Invalid request/);

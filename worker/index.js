@@ -336,7 +336,9 @@ async function handleDispatch(request, env, context) {
     if (claim) await releaseExtend(env, ip, claim.stamp);
     const detail = (await response.text()).slice(0, 300);
     log({ evt: "dispatch.upstream_error", reqId, status: response.status });
-    const status = response.status === 422 ? 400 : response.status === 404 ? 404 : 502;
+    // GitHub's 4xx means this request was unacceptable; keep that status so the
+    // caller sees why. Anything else (5xx, abuse limits) is a bad gateway.
+    const status = response.status >= 400 && response.status < 500 ? response.status : 502;
     return fail(status, "dispatch_rejected", `GitHub rejected the dispatch (${response.status}).`, detail);
   }
 
