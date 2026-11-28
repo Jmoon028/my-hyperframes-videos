@@ -273,6 +273,8 @@ test("studio: the Pro panel scrolls as one sheet, so no section is cut off on a 
 test("studio: the Connect link is minted by the Worker, never by a key in the page", () => {
   // The link lives in the session row and is filled from the Worker's payload.
   assert.match(app, /id="session-connect"/);
+  // The Go Pro trigger answers to both stable hooks the studio has shipped.
+  assert.match(app, /id="unlock-pro"[\s\S]{0,160}id="pro-open"/);
   assert.match(app, /pipedreamLink = res\.payload\.pipedream && res\.payload\.pipedream\.status === "linked"/);
   assert.match(app, /sessionConnect\.href = live\.connectUrl/);
   // A stale link is refreshed through the Worker route, not by calling Pipedream.
