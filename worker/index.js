@@ -274,7 +274,7 @@ async function handleDispatch(request, env, context) {
 
   const pro = checkPro(value, env);
   if (pro.error) {
-    log({ evt: "dispatch.rejected", reqId, reason: pro.error.status === 403 ? "pro" : "validation" });
+    log({ evt: "dispatch.rejected", reqId, reason: "pro" });
     return pro.error;
   }
 
