@@ -939,9 +939,9 @@
 
               <p class="plan-line">
                 <span class="badge" id="plan-badge">Free</span>
-                <span id="plan-note">3 videos a day and 3 extends every 5 hours. Pro lifts both.</span>
+                <span id="plan-note">Three videos a day, three extends per five hours. Pro lifts both.</span>
                 <button class="btn btn--ghost" type="button" data-open="pro-dialog" id="unlock-pro">
-                  ⚡ Upgrade to Pro
+                  ⚡ Go Pro
                 </button>
               </p>
 
@@ -1072,7 +1072,7 @@
         </div>
         <p>
           GCash and Maya stay for tips. The Pro upgrade itself goes through PayPal or a code
-          from the <button class="link-btn" type="button" data-open="pro-dialog">⚡ Upgrade to Pro</button> panel.
+          from the <button class="link-btn" type="button" data-open="pro-dialog">⚡ Go Pro</button> panel.
           The studio never asks for a phone number, an OTP or a login.
         </p>
       </div>
@@ -1364,7 +1364,7 @@
           planBadge.className = "badge" + (pro ? " is-pro" : "");
           planNote.textContent = pro
             ? "Pro is on: 60 fps, 1440p 2K and higher limits on this device."
-            : "3 videos a day and 3 extends every 5 hours. Pro lifts both.";
+            : "Three videos a day, three extends per five hours. Pro lifts both.";
           [segFps, segResolution].forEach(function (group) {
             group.querySelectorAll("button").forEach(function (btn) {
               var wantsPro = btn.dataset.value === "60" || btn.dataset.value === "1440p";
@@ -1380,7 +1380,7 @@
           extendBtn.textContent = "➕ Extend (" + extendRemaining + "/" + EXTEND_LIMIT + ")";
           extendHint.textContent =
             extendRemaining === 0
-              ? "No extends left in this five-hour window. Upgrade to Pro lifts the limit."
+              ? "No extends left in this five-hour window. Going Pro lifts the limit."
               : "Extend adds scenes to the last video instead of starting a new one. " +
                 extendRemaining + " of " + EXTEND_LIMIT + " left in the current five-hour window.";
         }
@@ -1924,7 +1924,7 @@
                   return;
                 }
                 openPro("That Pro code in the link did not work. Check it and try again.");
-                setStatus("error", "Pro code rejected.", "Open Upgrade to Pro and paste the code again.");
+                setStatus("error", "Pro code rejected.", "Open the Pro panel and paste the code again.");
               })
               .catch(function () {
                 openPro("Could not check the Pro code in the link. Try again from the Pro panel.");
