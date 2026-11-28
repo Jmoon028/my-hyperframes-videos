@@ -1,5 +1,8 @@
 # my-hyperframes-videos
 
+[📲 Open & Install Mobile App](https://github.io)
+[💙 Support via GCash / Maya QR](https://github.io)
+
 Vertical (1080×1920) promo videos built with HyperFrames, published as GitHub
 Releases. The studio page is `app.html`; the current cut is `out/video.mp4`.
 
