@@ -49,6 +49,16 @@ const DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 const CODE_PATTERN = /^PRO-[A-Z0-9](?:[A-Z0-9-]{2,20})$/;
 const SESSION_TOKEN_PATTERN = /^[a-f0-9]{32,64}$/;
 
+// Pipedream login integration. The Worker authenticates to Pipedream with its own
+// OAuth client (client id + secret) and only ever hands the page a Connect link.
+// Both credentials are Worker secrets (PIPEDREAM_CLIENT_ID, PIPEDREAM_CLIENT_SECRET,
+// PIPEDREAM_PROJECT_ID); none of them is read by app.html.
+const PIPEDREAM_API_DEFAULT = "https://api.pipedream.com";
+const PIPEDREAM_TIMEOUT_MS = 8000;
+const PIPEDREAM_LINK_TTL_S = 3600;
+const PIPEDREAM_LINK_LIMIT = 20;
+const PIPEDREAM_LINK_WINDOW_MS = 60 * 60 * 1000;
+
 const IDEMPOTENCY_TTL_S = 600;
 const RELEASES_TTL_S = 120;
 const PROMPT_MAX = 2000;
@@ -528,9 +538,10 @@ async function handleCreateSession(request, env) {
   if (!reusable) await writeStamps(env, `sess:${ip}`, [...created.live, now], SESSION_WINDOW_MS);
 
   const entitlement = await readEntitlement(env, deviceId);
+  const pipedream = await linkPipedream(env, session, { reqId });
   log({ evt: "session.ok", reqId, fresh: Boolean(reusable) === false, pro: Boolean(entitlement) });
   return json(
-    { session: publicSession(session), pro: proResponse(entitlement), quota: await readQuota(env, ip) },
+    { session: publicSession(session), pro: proResponse(entitlement), pipedream, quota: await readQuota(env, ip) },
     200,
     { "cache-control": "no-store" }
   );
@@ -545,6 +556,7 @@ async function handleSession(request, env) {
     {
       session: publicSession(session),
       pro: proResponse(entitlement),
+      pipedream: await pipedreamState(env, session),
       quota: await readQuota(env, clientIp(request)),
     },
     200,
@@ -626,6 +638,175 @@ async function handleRedeemPro(request, env) {
     200,
     { "cache-control": "no-store" }
   );
+}
+
+// ------------------------------------------------------- Pipedream (login side)
+
+function pipedreamConfig(env) {
+  const clientId = String(env.PIPEDREAM_CLIENT_ID || "").trim();
+  const clientSecret = String(env.PIPEDREAM_CLIENT_SECRET || "").trim();
+  const projectId = String(env.PIPEDREAM_PROJECT_ID || "").trim();
+  return {
+    configured: Boolean(clientId && clientSecret && projectId),
+    clientId,
+    clientSecret,
+    projectId,
+    api: String(env.PIPEDREAM_API || PIPEDREAM_API_DEFAULT).replace(/\/+$/, ""),
+    environment: env.PIPEDREAM_ENVIRONMENT === "development" ? "development" : "production",
+    // Only real browser origins: Pipedream checks the page that calls its API.
+    origins: cfg(env).origins.filter((origin) => /^https?:\/\/[^/]+$/.test(origin) && origin !== "https://github.io"),
+  };
+}
+
+async function pipedreamRequest(url, init) {
+  try {
+    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(PIPEDREAM_TIMEOUT_MS) });
+    const text = await res.text();
+    let body = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = null;
+    }
+    return { ok: res.ok, status: res.status, body };
+  } catch (err) {
+    return { ok: false, status: 0, body: null, reason: err && err.name === "TimeoutError" ? "timeout" : "network" };
+  }
+}
+
+// Client-credentials exchange. The access token lives in KV until shortly before
+// Pipedream's 1-hour expiry, so a busy Worker does not re-authenticate per login.
+async function pipedreamAccessToken(env, pd) {
+  const cacheKey = `pd:oauth:${pd.clientId}`;
+  const cached = await kvGet(env, cacheKey);
+  if (cached) {
+    try {
+      const parsed = JSON.parse(cached);
+      if (parsed && typeof parsed.token === "string" && Number(parsed.expiresAt) > Date.now() + 60000) {
+        return parsed.token;
+      }
+    } catch {
+      /* a corrupt cache entry just means a fresh exchange */
+    }
+  }
+  const res = await pipedreamRequest(`${pd.api}/v1/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      grant_type: "client_credentials",
+      client_id: pd.clientId,
+      client_secret: pd.clientSecret,
+    }),
+  });
+  if (!res.ok || !res.body || typeof res.body.access_token !== "string") {
+    const err = new Error(`oauth ${res.status || res.reason || "failed"}`);
+    err.code = "pipedream_auth_failed";
+    throw err;
+  }
+  const ttlS = Number.isFinite(res.body.expires_in) ? Math.max(120, Number(res.body.expires_in) - 60) : 1800;
+  await kvPut(env, cacheKey, JSON.stringify({ token: res.body.access_token, expiresAt: Date.now() + ttlS * 1000 }), ttlS);
+  return res.body.access_token;
+}
+
+function pipedreamExternalUser(session) {
+  // Stable per device, so a returning phone keeps the same Pipedream user.
+  return `anim8reel_${session.deviceId}`;
+}
+
+async function readPipedreamLink(env, sessionToken) {
+  const raw = await kvGet(env, `pd:link:${sessionToken}`);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.connectUrl !== "string" || typeof parsed.expiresAt !== "string") return null;
+    if (Date.parse(parsed.expiresAt) <= Date.now()) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function mintPipedreamLink(env, session, pd) {
+  const accessToken = await pipedreamAccessToken(env, pd);
+  const res = await pipedreamRequest(`${pd.api}/v1/connect/${encodeURIComponent(pd.projectId)}/tokens`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${accessToken}`,
+      "content-type": "application/json",
+      "x-pd-environment": pd.environment,
+    },
+    body: JSON.stringify({
+      external_user_id: pipedreamExternalUser(session),
+      allowed_origins: pd.origins,
+      expires_in: PIPEDREAM_LINK_TTL_S,
+    }),
+  });
+  if (!res.ok || !res.body || typeof res.body.token !== "string") {
+    const err = new Error(`connect token ${res.status || res.reason || "failed"}`);
+    err.code = "pipedream_unavailable";
+    throw err;
+  }
+  const expiresAt =
+    typeof res.body.expires_at === "string"
+      ? res.body.expires_at
+      : new Date(Date.now() + PIPEDREAM_LINK_TTL_S * 1000).toISOString();
+  const link = {
+    externalUserId: pipedreamExternalUser(session),
+    connectUrl:
+      typeof res.body.connect_link_url === "string" && res.body.connect_link_url
+        ? res.body.connect_link_url
+        : `https://pipedream.com/_static/connect.html?token=${encodeURIComponent(res.body.token)}&connectLink=true`,
+    expiresAt,
+  };
+  const ttlS = Math.max(60, Math.ceil((Date.parse(expiresAt) - Date.now()) / 1000));
+  await kvPut(env, `pd:link:${session.token}`, JSON.stringify(link), ttlS);
+  return link;
+}
+
+async function pipedreamState(env, session) {
+  if (!pipedreamConfig(env).configured) return { status: "unconfigured" };
+  const live = await readPipedreamLink(env, session.token);
+  return live ? { status: "linked", connectUrl: live.connectUrl, expiresAt: live.expiresAt } : { status: "not_linked" };
+}
+
+// A login never fails because Pipedream is unconfigured or down: the device
+// session is local, and the payload says which of the two happened.
+async function linkPipedream(env, session, { reqId, refresh = false } = {}) {
+  const pd = pipedreamConfig(env);
+  if (!pd.configured) return { status: "unconfigured" };
+  if (!refresh) {
+    const live = await readPipedreamLink(env, session.token);
+    if (live) return { status: "linked", connectUrl: live.connectUrl, expiresAt: live.expiresAt };
+  }
+  try {
+    const link = await mintPipedreamLink(env, session, pd);
+    log({ evt: "pipedream.linked", reqId, device: session.deviceId.slice(0, 10) });
+    return { status: "linked", connectUrl: link.connectUrl, expiresAt: link.expiresAt };
+  } catch (err) {
+    log({ evt: "pipedream.error", reqId, reason: err.code || "request_failed" });
+    return { status: "unavailable" };
+  }
+}
+
+// POST /auth/pipedream — a fresh Connect link for the device that is signed in.
+async function handlePipedreamLink(request, env) {
+  const reqId = requestId();
+  const ip = clientIp(request);
+  const session = await readSession(env, bearerToken(request));
+  if (!session) return fail(401, "session_required", "Sign in on this device to connect an app.");
+  if (!pipedreamConfig(env).configured) {
+    return fail(503, "pipedream_unconfigured", "App connections are not configured on the studio proxy yet.");
+  }
+  const attempts = windowState(await readStamps(env, `pd:${ip}`), Date.now(), PIPEDREAM_LINK_LIMIT, PIPEDREAM_LINK_WINDOW_MS);
+  if (attempts.remaining <= 0) return quotaExceeded(attempts.resetAt);
+
+  const link = await linkPipedream(env, session, { reqId, refresh: true });
+  if (link.status !== "linked") {
+    return fail(502, "pipedream_unavailable", "Pipedream did not answer. Try again in a moment.");
+  }
+  await writeStamps(env, `pd:${ip}`, [...attempts.live, Date.now()], PIPEDREAM_LINK_WINDOW_MS);
+  log({ evt: "pipedream.link.ok", reqId });
+  return json({ ok: true, pipedream: link, session: publicSession(session) }, 200, { "cache-control": "no-store" });
 }
 
 async function handleDispatch(request, env) {
@@ -931,6 +1112,7 @@ const ROUTES = {
   "/verify-pro": "POST",
   "/redeem-pro": "POST",
   "/auth/session": "POST",
+  "/auth/pipedream": "POST",
   "/auth/logout": "POST",
   "/session": "GET",
   "/generate-image": "POST",
@@ -957,6 +1139,7 @@ export default {
       else if (route === "POST /verify-pro") response = await handleVerifyPro(request, env);
       else if (route === "POST /redeem-pro") response = await handleRedeemPro(request, env);
       else if (route === "POST /auth/session") response = await handleCreateSession(request, env);
+      else if (route === "POST /auth/pipedream") response = await handlePipedreamLink(request, env);
       else if (route === "POST /auth/logout") response = await handleLogout(request, env);
       else if (route === "GET /session") response = await handleSession(request, env);
       else if (route === "GET /status") response = await handleStatus(request, env);
@@ -966,7 +1149,7 @@ export default {
         response = fail(
           404,
           "not_found",
-          "Unknown route. Use /dispatch, /generate-image, /verify-pro, /redeem-pro, /auth/session, /session, /status or /releases."
+          "Unknown route. Use /dispatch, /generate-image, /verify-pro, /redeem-pro, /auth/session, /auth/pipedream, /session, /status or /releases."
         );
     } catch (err) {
       log({ evt: "worker.error", route, message: err.message });

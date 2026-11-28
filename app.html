@@ -630,6 +630,16 @@
         letter-spacing: 0.04em;
         overflow-wrap: anywhere;
       }
+      .session-link {
+        display: inline-block;
+        margin-top: var(--s-1);
+        min-height: 44px;
+        padding: 10px 0;
+        color: var(--accent, #7cf);
+        font-size: var(--step--1);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
       .session-btn {
         flex: none;
         min-height: 44px;
@@ -1258,6 +1268,7 @@
               Sign in to spend and keep a Pro code on this device.
             </p>
             <p class="session-device" id="session-device"></p>
+            <a class="session-link" id="session-connect" hidden target="_blank" rel="noopener">Connect apps ↗</a>
           </div>
           <button class="btn btn--ghost session-btn" type="button" id="session-btn">Sign in</button>
         </div>
@@ -1366,6 +1377,8 @@
         var sessionPill = document.getElementById("session-pill");
         var sessionState = document.getElementById("session-state");
         var sessionDevice = document.getElementById("session-device");
+        var sessionConnect = document.getElementById("session-connect");
+        var pipedreamLink = null;
         var sessionBtn = document.getElementById("session-btn");
         var codeHint = document.getElementById("code-hint");
         var planBadge = document.getElementById("plan-badge");
@@ -1526,6 +1539,38 @@
           }
           if (sessionDevice) sessionDevice.textContent = "Device · " + (session ? session.deviceId : deviceId()).slice(0, 14);
           if (sessionBtn) sessionBtn.textContent = token ? "Sign out" : "Sign in";
+          // The Connect link is minted by the Worker; the page never sees the client id or secret.
+          if (sessionConnect) {
+            var live = token && pipedreamLink && pipedreamLink.connectUrl ? pipedreamLink : null;
+            sessionConnect.hidden = !live;
+            if (live) sessionConnect.href = live.connectUrl;
+          }
+        }
+
+        function pipedreamLinkLive(link) {
+          if (!link || !link.connectUrl) return false;
+          var at = Date.parse(link.expiresAt || "");
+          return !isFinite(at) || at - Date.now() > 60000;
+        }
+
+        // POST /auth/pipedream: the same device asks the Worker for a fresh link.
+        function refreshPipedreamLink() {
+          if (!WORKER_URL || !sessionToken()) return Promise.resolve(null);
+          return fetch(api("/auth/pipedream"), {
+            method: "POST",
+            headers: authHeaders({ "Content-Type": "application/json" }),
+            body: "{}",
+          })
+            .then(jsonResponse)
+            .then(function (res) {
+              if (!res.ok || !res.payload.pipedream || res.payload.pipedream.status !== "linked") return null;
+              pipedreamLink = res.payload.pipedream;
+              renderSession();
+              return pipedreamLink;
+            })
+            .catch(function () {
+              return null;
+            });
         }
 
         // One request per page: a live device session is reused, not re-minted.
@@ -1548,6 +1593,7 @@
                 writeLocal(PRO_CODE_KEY, res.payload.pro.code);
               }
               if (res.payload.quota) applyQuota(res.payload.quota);
+              pipedreamLink = res.payload.pipedream && res.payload.pipedream.status === "linked" ? res.payload.pipedream : null;
               renderSession();
               renderPlan();
               return res;
@@ -1572,6 +1618,7 @@
           }
           writeLocal(SESSION_KEY, "");
           session = null;
+          pipedreamLink = null;
           renderSession();
         }
 
@@ -2153,6 +2200,16 @@
               renderSession();
             });
           });
+
+          if (sessionConnect) {
+            sessionConnect.addEventListener("click", function (event) {
+              if (pipedreamLinkLive(pipedreamLink)) return;
+              event.preventDefault();
+              refreshPipedreamLink().then(function (link) {
+                if (link) window.open(link.connectUrl, "_blank", "noopener");
+              });
+            });
+          }
         }
 
         proInput.addEventListener("keydown", function (event) {

@@ -32,6 +32,7 @@ Visitors never handle a token. The Worker holds the GitHub credential:
 | --- | --- |
 | `GH_TOKEN` | Worker secret: fine-grained PAT, this repo only, **Actions: read and write** |
 | `PRO_CODES` | Worker secret: comma-separated codes that unlock 60 fps and 1440×2560 |
+| `PIPEDREAM_CLIENT_ID`, `PIPEDREAM_CLIENT_SECRET`, `PIPEDREAM_PROJECT_ID` | Worker secrets: the Pipedream OAuth client that mints Connect links for signed-in devices. Optional — without them logins still work, the session just reports `pipedream.status: "unconfigured"` |
 | `MLAI_API_KEY` | Repository secret for the workflow |
 | `MLAI_ROUTINE_ID` | Repository secret: an ML AI Code routine, trigger **API**, project this repo |
 
@@ -45,6 +46,9 @@ work on its own computer: render at the chosen size with local GSAP and voiceove
 npx wrangler kv namespace create RATE     # paste the id into wrangler.toml
 npx wrangler secret put GH_TOKEN
 npx wrangler secret put PRO_CODES
+npx wrangler secret put PIPEDREAM_CLIENT_ID      # optional, for Connect links
+npx wrangler secret put PIPEDREAM_CLIENT_SECRET
+npx wrangler secret put PIPEDREAM_PROJECT_ID
 npx wrangler deploy                      # copy the printed URL
 ```
 
@@ -57,7 +61,8 @@ Routes (CORS: `https://jmoon028.github.io`, `http://localhost:3000`):
 | Route | Purpose |
 | --- | --- |
 | `POST /dispatch` | `{prompt, duration, fps, resolution, mode, proCode, jobId, aspectRatio, style}` → dispatches the workflow. Extends are capped at 3 per IP per 5-hour window; `Idempotency-Key` replays a dispatch instead of repeating it; `{dryRun: true, fps: 60, proCode}` checks a Pro code without spending anything |
-| `POST /auth/session` | `{deviceId, deviceName?}` → a 30-day device session `{session:{token,…}, pro, quota}`. Send the token as `Authorization: Bearer …` |
+| `POST /auth/session` | `{deviceId, deviceName?}` → a 30-day device session `{session:{token,…}, pro, quota, pipedream}`. Send the token as `Authorization: Bearer …`. `pipedream` is `{status: "linked", connectUrl, expiresAt}`, `{status: "unconfigured"}` or `{status: "unavailable"}` — never a client id or secret |
+| `POST /auth/pipedream` | Bearer session → a fresh Pipedream Connect link for that device, minted with the Worker's client credentials (20 per IP per hour; `503` when the secrets are absent) |
 | `GET /session` | Who the bearer token belongs to, its Pro entitlement and the caller's quota |
 | `POST /auth/logout` | Drops the token; the redeemed code stays bound to the device |
 | `POST /redeem-pro` | `{code}` with a bearer session → single-use, device-locked redemption. `409 code_already_redeemed` once another device holds the code |

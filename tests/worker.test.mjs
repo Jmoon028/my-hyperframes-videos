@@ -14,7 +14,15 @@ let upstream = { dispatchStatus: 204, dispatchBody: "", runs: [], releases: [] }
 
 function resetUpstream() {
   calls = [];
-  upstream = { dispatchStatus: 204, dispatchBody: "", runs: [], releases: [] };
+  upstream = {
+    dispatchStatus: 204,
+    dispatchBody: "",
+    runs: [],
+    releases: [],
+    oauthStatus: 200,
+    connectStatus: 200,
+    connectToken: "pd-connect-token-123",
+  };
 }
 
 test.before(async () => {
@@ -45,6 +53,26 @@ test.before(async () => {
     }
     if (req.method === "GET" && url.pathname.endsWith("/releases")) {
       json(200, upstream.releases);
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/v1/oauth/token") {
+      if (upstream.oauthStatus !== 200) {
+        json(upstream.oauthStatus, { error: "invalid_client" });
+        return;
+      }
+      json(200, { access_token: "pd-access-token-xyz", token_type: "Bearer", expires_in: 3600 });
+      return;
+    }
+    if (req.method === "POST" && url.pathname.startsWith("/v1/connect/") && url.pathname.endsWith("/tokens")) {
+      if (upstream.connectStatus !== 200) {
+        json(upstream.connectStatus, { error: "connect unavailable" });
+        return;
+      }
+      json(200, {
+        token: upstream.connectToken,
+        expires_at: new Date(Date.now() + 3600000).toISOString(),
+        connect_link_url: `https://pipedream.test/connect?token=${upstream.connectToken}`,
+      });
       return;
     }
     json(404, { message: "not found" });
@@ -696,4 +724,123 @@ test("logout: drops the token but the device keeps its code", async () => {
 
   const after = await postPath("/dispatch", { ...DISPATCH, fps: 60, proCode: "PRO-TEST-2", deviceId: "device-jjjjjjjj10" }, { env });
   assert.equal(after.status, 200, "the code still belongs to this device");
+});
+
+// ---------------------------------------- Pipedream login (client id + secret)
+
+function pipedreamEnv(overrides = {}) {
+  return makeEnv({
+    PIPEDREAM_API: base,
+    PIPEDREAM_CLIENT_ID: "pd-client-id-1",
+    PIPEDREAM_CLIENT_SECRET: "pd-client-secret-shh",
+    PIPEDREAM_PROJECT_ID: "proj_test",
+    ...overrides,
+  });
+}
+
+function pdCalls(pathFragment) {
+  return calls.filter((call) => call.path.includes(pathFragment));
+}
+
+test("pipedream: sign-in mints a Connect link server-side and never returns the credentials", async () => {
+  resetUpstream();
+  const { env } = pipedreamEnv();
+  const { res, body } = await signIn(env, "device-pd00000001");
+
+  assert.equal(res.status, 200);
+  assert.equal(body.pipedream.status, "linked");
+  assert.equal(body.pipedream.connectUrl, "https://pipedream.test/connect?token=pd-connect-token-123");
+  assert.match(body.pipedream.expiresAt, /^\d{4}-\d{2}-\d{2}T/);
+
+  const oauth = pdCalls("/v1/oauth/token");
+  assert.equal(oauth.length, 1, "the Worker authenticates with its own client credentials");
+  const oauthBody = JSON.parse(oauth[0].body);
+  assert.equal(oauthBody.grant_type, "client_credentials");
+  assert.equal(oauthBody.client_id, "pd-client-id-1");
+  assert.equal(oauthBody.client_secret, "pd-client-secret-shh");
+
+  const connect = pdCalls("/v1/connect/proj_test/tokens");
+  assert.equal(connect.length, 1);
+  assert.equal(connect[0].headers.authorization, "Bearer pd-access-token-xyz");
+  assert.equal(connect[0].headers["x-pd-environment"], "production");
+  const connectBody = JSON.parse(connect[0].body);
+  assert.equal(connectBody.external_user_id, "anim8reel_device-pd00000001");
+  assert.deepEqual(connectBody.allowed_origins, ["https://jmoon028.github.io", "http://localhost:3000"]);
+
+  const wire = JSON.stringify(body);
+  for (const secret of ["pd-client-id-1", "pd-client-secret-shh", "pd-access-token-xyz"]) {
+    assert.ok(!wire.includes(secret), `the response must not carry ${secret}`);
+  }
+  assert.ok(
+    !Object.keys(body.pipedream).some((key) => /token|secret|client/i.test(key) && key !== "expiresAt"),
+    "the payload carries a link and an expiry, not the credential itself"
+  );
+});
+
+test("pipedream: a second sign-in reuses the cached access token and the live link", async () => {
+  resetUpstream();
+  const { env } = pipedreamEnv();
+  const first = await signIn(env, "device-pd00000002");
+  const second = await signIn(env, "device-pd00000002");
+
+  assert.equal(second.body.pipedream.status, "linked");
+  assert.equal(second.body.pipedream.expiresAt, first.body.pipedream.expiresAt);
+  assert.equal(pdCalls("/v1/oauth/token").length, 1, "the OAuth token is cached in KV");
+  assert.equal(pdCalls("/v1/connect/proj_test/tokens").length, 1, "the Connect link is reused while live");
+  assert.equal(second.token, first.token);
+});
+
+test("pipedream: login still works when Pipedream is down or unconfigured", async () => {
+  resetUpstream();
+  upstream.oauthStatus = 401;
+  const down = await signIn(pipedreamEnv().env, "device-pd00000003");
+  assert.equal(down.res.status, 200, "a third-party outage must not block login");
+  assert.equal(down.body.pipedream.status, "unavailable");
+  assert.ok(down.token);
+
+  resetUpstream();
+  const bare = await signIn(makeEnv().env, "device-pd00000004");
+  assert.equal(bare.res.status, 200);
+  assert.equal(bare.body.pipedream.status, "unconfigured");
+  assert.equal(pdCalls("/v1/").length, 0, "no Pipedream call without credentials");
+});
+
+test("pipedream: GET /session reports the link, not the token", async () => {
+  resetUpstream();
+  const { env } = pipedreamEnv();
+  const { token } = await signIn(env, "device-pd00000005");
+  const res = await get("/session", { env, headers: { Authorization: `Bearer ${token}` } });
+  const body = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(body.pipedream.status, "linked");
+  assert.match(body.pipedream.connectUrl, /^https:\/\/pipedream\.test\/connect\?token=/);
+  assert.ok(!JSON.stringify(body).includes("pd-access-token-xyz"));
+});
+
+test("pipedream: POST /auth/pipedream needs a session, respects config and upstream health", async () => {
+  resetUpstream();
+  const anonymous = await postPath("/auth/pipedream", {}, { env: pipedreamEnv().env });
+  assert.equal(anonymous.status, 401);
+  assert.equal((await anonymous.json()).error.code, "session_required");
+
+  const { env } = pipedreamEnv();
+  const { token } = await signIn(env, "device-pd00000006");
+  const fresh = await postPath("/auth/pipedream", {}, { env, headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(fresh.status, 200);
+  const freshBody = await fresh.json();
+  assert.equal(freshBody.pipedream.status, "linked");
+  assert.equal(pdCalls("/v1/connect/proj_test/tokens").length, 2, "a refresh mints a new link");
+
+  const bare = await postPath("/auth/pipedream", {}, {
+    env: { ...env, PIPEDREAM_CLIENT_ID: "", PIPEDREAM_CLIENT_SECRET: "", PIPEDREAM_PROJECT_ID: "" },
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(bare.status, 503);
+  assert.equal((await bare.json()).error.code, "pipedream_unconfigured");
+
+  resetUpstream();
+  upstream.connectStatus = 500;
+  const broken = await postPath("/auth/pipedream", {}, { env, headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(broken.status, 502);
+  assert.equal((await broken.json()).error.code, "pipedream_unavailable");
 });

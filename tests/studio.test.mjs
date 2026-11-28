@@ -269,3 +269,16 @@ test("studio: the Pro panel scrolls as one sheet, so no section is cut off on a 
   assert.match(app, /function openPro\([\s\S]{0,4000}?scrollDialogTop\(proDialog\);/);
   assert.match(app, /function resetPanelScroll\([\s\S]{0,400}?scrollDialogTop\(proDialog\);/);
 });
+
+test("studio: the Connect link is minted by the Worker, never by a key in the page", () => {
+  // The link lives in the session row and is filled from the Worker's payload.
+  assert.match(app, /id="session-connect"/);
+  assert.match(app, /pipedreamLink = res\.payload\.pipedream && res\.payload\.pipedream\.status === "linked"/);
+  assert.match(app, /sessionConnect\.href = live\.connectUrl/);
+  // A stale link is refreshed through the Worker route, not by calling Pipedream.
+  assert.match(app, /api\("\/auth\/pipedream"\)/);
+  assert.match(app, /refreshPipedreamLink\(\)/);
+  // No Pipedream credential, token endpoint or client id ships in the page.
+  assert.ok(!/PIPEDREAM_CLIENT|PIPEDREAM_PROJECT|pd-client|api\.pipedream\.com/.test(app));
+  assert.ok(!app.includes("oauth/token"), "the client-credentials exchange stays on the Worker");
+});
