@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="HyperFrames">
+  <rect width="512" height="512" rx="96" fill="#04060d"/>
+  <rect x="32" y="32" width="448" height="448" rx="72" fill="none" stroke="#00f5c4" stroke-width="10" opacity="0.5"/>
+  <path d="M150 128v256M150 256h108M258 128v256" stroke="#f4f7ff" stroke-width="34" stroke-linecap="round"/>
+  <path d="M318 168h84M360 168v216h84" stroke="#00f5c4" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="360" cy="128" r="18" fill="#ff2d95"/>
+</svg>

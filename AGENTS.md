@@ -4,6 +4,33 @@ This folder is a [HyperFrames](https://hyperframes.heygen.com) video: HTML, CSS 
 animations (GSAP by default) that the `hyperframes` CLI previews in the browser and renders to
 MP4.
 
+## Repository rules (non-negotiable)
+
+These four are specific to this repo and outrank the general guidance below.
+
+1. **GSAP comes from the local copy.** Load `assets/vendor/gsap.min.js`, never a CDN
+   (`cdn.jsdelivr.net`, `unpkg.com`, `cdnjs.cloudflare.com`). The render sandbox has no
+   network for third-party hosts, so a CDN link produces an unanimated video, silently.
+   `node scripts/doctor.py` fails when the local file is missing.
+2. **Every video runs at least 30 seconds.** A composition's `data-duration` (or its timeline
+   sum) is ≥ 30s. Durations we ship: 30s, 45s, 60s. Shorter cuts are drafts in `out/` and are
+   never released.
+3. **Every release carries social copy in `out/post.txt`** — hook line, two to four sentences,
+   three hashtags — passed with `--notes-file out/post.txt`.
+4. **Delivery is `gh release create`** on `Jmoon028/my-hyperframes-videos`, never a loose MP4:
+
+```bash
+npx hyperframes render index.html --end 30 -q delivery -o out/video.mp4
+gh release create "v$(date -u +%Y%m%d-%H%M)-<niche>-30s" out/video.mp4 \
+  --repo Jmoon028/my-hyperframes-videos \
+  --title "<Niche> · 30s" \
+  --notes-file out/post.txt
+```
+
+`app.html` reads that release list for its video history, so tag, title and asset name are
+part of the product. Never commit `node_modules/`, `.hyperframes/`, `.thumbnails/` or
+`assets/*.mp3`.
+
 ## Skills — read these first
 
 **Invoke the relevant skill before writing or modifying compositions.** Skills encode framework-specific patterns (e.g., `window.__timelines` registration, `data-*` attribute semantics, shader-compatible CSS rules) that generic web docs don't cover, so compositions written without them break.

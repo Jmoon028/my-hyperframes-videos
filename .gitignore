@@ -1,0 +1,11 @@
+node_modules/
+.hyperframes/
+.thumbnails/
+__pycache__/
+*.pyc
+assets/*.mp3
+assets/*.mp4
+.venv/
+.DS_Store
+out/*.json
+*.log

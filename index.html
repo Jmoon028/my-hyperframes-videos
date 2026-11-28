@@ -2,14 +2,20 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=1920, height=1080" />
-    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="assets/vendor/gsap.min.js"></script>
     <style>
-      /* Placeholders: replace all three with the film's own palette and display face. */
       :root {
-        --ground: #000;
-        --ink: #ffffff;
-        --font-display: sans-serif;
+        --bg: #04060d;
+        --surface: #0b1020;
+        --ink: #f4f7ff;
+        --muted: #8b95ad;
+        --accent: #00f5c4;
+        --accent-2: #ff2d95;
+        --border: rgba(244, 247, 255, 0.14);
+        --font-display: "Bebas Neue", "Oswald", sans-serif;
+        --font-text: "Inter", system-ui, sans-serif;
+        --font-mono: "JetBrains Mono", ui-monospace, monospace;
       }
       * {
         margin: 0;
@@ -18,25 +24,174 @@
       }
       html,
       body {
-        margin: 0;
-        width: 1920px;
-        height: 1080px;
+        width: 1080px;
+        height: 1920px;
         overflow: hidden;
-        background: var(--ground);
+        background: var(--bg);
+        color: var(--ink);
+        font-family: var(--font-text);
+        -webkit-font-smoothing: antialiased;
       }
       #root {
-        width: 100%;
-        height: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-family: var(--font-display);
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        background: var(--bg);
       }
-      #title {
+      .clip {
+        position: absolute;
+        inset: 0;
+      }
+
+      /* ---------- background ---------- */
+      #bg {
+        z-index: 0;
+      }
+      #bg-glow-a,
+      #bg-glow-b {
+        position: absolute;
+        width: 1200px;
+        height: 1200px;
+        border-radius: 50%;
+        filter: blur(10px);
+      }
+      #bg-glow-a {
+        top: -420px;
+        left: -420px;
+        background: radial-gradient(circle closest-side, rgba(0, 245, 196, 0.3), rgba(0, 245, 196, 0) 70%);
+      }
+      #bg-glow-b {
+        bottom: -460px;
+        right: -420px;
+        background: radial-gradient(circle closest-side, rgba(255, 45, 149, 0.26), rgba(255, 45, 149, 0) 70%);
+      }
+      #bg-grid {
+        position: absolute;
+        top: -120px;
+        left: 0;
+        width: 1080px;
+        height: 2160px;
+        background-image:
+          linear-gradient(to right, rgba(244, 247, 255, 0.06) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(244, 247, 255, 0.06) 1px, transparent 1px);
+        background-size: 108px 108px;
+      }
+      #bg-lines {
+        position: absolute;
+        inset: 0;
+        background-image: repeating-linear-gradient(
+          to bottom,
+          rgba(4, 6, 13, 0) 0px,
+          rgba(4, 6, 13, 0) 3px,
+          rgba(4, 6, 13, 0.28) 4px
+        );
+      }
+      #bg-vignette {
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(ellipse at 50% 45%, rgba(4, 6, 13, 0) 40%, rgba(4, 6, 13, 0.86) 100%);
+      }
+
+      /* ---------- shared scene layout ---------- */
+      .scene {
+        z-index: 1;
+      }
+      .safe {
+        position: absolute;
+        left: 132px;
+        width: 640px;
+        bottom: 720px;
+      }
+      .eyebrow {
+        font-family: var(--font-mono);
+        font-size: 30px;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: var(--accent);
+        margin-bottom: 28px;
+      }
+      .hero {
+        font-family: var(--font-display);
+        font-size: 204px;
+        line-height: 0.9;
+        letter-spacing: 0.005em;
+        text-transform: uppercase;
         color: var(--ink);
-        font-size: 72px;
-        font-weight: 600;
-        letter-spacing: -0.03em;
+      }
+      .hero--accent {
+        color: var(--accent);
+        text-shadow:
+          0 0 18px rgba(0, 245, 196, 0.55),
+          0 0 64px rgba(0, 245, 196, 0.3);
+      }
+      .hero--pink {
+        color: var(--accent-2);
+        text-shadow:
+          0 0 18px rgba(255, 45, 149, 0.55),
+          0 0 64px rgba(255, 45, 149, 0.3);
+      }
+      .hero--outline {
+        color: transparent;
+        -webkit-text-stroke: 3px rgba(244, 247, 255, 0.85);
+      }
+      .rule {
+        height: 4px;
+        width: 100%;
+        margin-top: 38px;
+        background: linear-gradient(to right, var(--accent), rgba(0, 245, 196, 0));
+        transform-origin: left center;
+      }
+      .tagline {
+        margin-top: 36px;
+        font-family: var(--font-mono);
+        font-size: 34px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .tagline span {
+        color: var(--accent);
+      }
+
+      /* ---------- corner marks ---------- */
+      #marks {
+        z-index: 2;
+      }
+      #mark-tl,
+      #mark-tr {
+        position: absolute;
+        top: 330px;
+        font-family: var(--font-mono);
+        font-size: 26px;
+        letter-spacing: 0.16em;
+        color: rgba(139, 149, 173, 0.9);
+      }
+      #mark-tl {
+        left: 120px;
+      }
+      #mark-tr {
+        right: 120px;
+      }
+      .rec-dot {
+        display: inline-block;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        margin-right: 12px;
+        background: var(--accent-2);
+        vertical-align: 2px;
+      }
+
+      /* ---------- closing halo ---------- */
+      #s3-halo {
+        position: absolute;
+        left: 40px;
+        bottom: 560px;
+        width: 1000px;
+        height: 660px;
+        border-radius: 50%;
+        background: radial-gradient(circle closest-side, rgba(0, 245, 196, 0.24), rgba(0, 245, 196, 0) 72%);
       }
     </style>
   </head>
@@ -45,15 +200,142 @@
       id="root"
       data-composition-id="main"
       data-start="0"
-      data-duration="10"
-      data-width="1920"
-      data-height="1080"
+      data-duration="6"
+      data-width="1080"
+      data-height="1920"
     >
-      <h1 id="title" class="clip" data-start="0" data-duration="10" data-track-index="0">Title</h1>
+      <div id="bg" class="clip" data-start="0" data-duration="6" data-track-index="0" data-layout-ignore>
+        <div id="bg-glow-a"></div>
+        <div id="bg-glow-b"></div>
+        <div id="bg-grid"></div>
+        <div id="bg-lines"></div>
+        <div id="bg-vignette"></div>
+      </div>
+
+      <div id="marks" class="clip" data-start="0" data-duration="6" data-track-index="1" data-layout-ignore>
+        <div id="mark-tl">HF / 1080×1920</div>
+        <div id="mark-tr"><span class="rec-dot" id="rec-dot"></span>30 FPS</div>
+      </div>
+
+      <!-- 01 — write html -->
+      <div id="s1" class="clip scene" data-start="0" data-duration="1.9" data-track-index="2">
+        <div class="safe">
+          <p id="s1-eyebrow" class="eyebrow">01 / code</p>
+          <h1 id="s1-a" class="hero">Write</h1>
+          <h1 id="s1-b" class="hero hero--accent">HTML.</h1>
+          <div id="s1-rule" class="rule"></div>
+        </div>
+      </div>
+
+      <!-- 02 — render video -->
+      <div id="s2" class="clip scene" data-start="1.9" data-duration="1.72" data-track-index="2">
+        <div class="safe">
+          <p id="s2-eyebrow" class="eyebrow">02 / render</p>
+          <h1 id="s2-a" class="hero" data-layout-allow-overflow data-layout-allow-safe-zone>Render</h1>
+          <h1 id="s2-b" class="hero hero--pink" data-layout-allow-overflow data-layout-allow-safe-zone>Video.</h1>
+        </div>
+      </div>
+
+      <!-- 03 — wordmark -->
+      <div id="s3" class="clip scene" data-start="3.62" data-duration="2.38" data-track-index="2">
+        <div id="s3-halo" data-layout-ignore></div>
+        <div class="safe">
+          <p id="s3-eyebrow" class="eyebrow">hyperframes</p>
+          <h1 id="s3-a" class="hero" data-layout-allow-safe-zone>Hyper</h1>
+          <h1 id="s3-b" class="hero hero--accent" data-layout-allow-safe-zone>Frames</h1>
+          <p id="s3-tag" class="tagline">code <span>→</span> film</p>
+        </div>
+      </div>
     </div>
+
     <script>
+      window.__timelines = window.__timelines || {};
       const tl = gsap.timeline({ paused: true });
-      // Example: tl.fromTo("#title", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.18, ease: "power4.out" }, 0);
+
+      /* background drift across the whole 6 s */
+      tl.fromTo("#bg-glow-a", { scale: 0.85, x: -40 }, { scale: 1.18, x: 30, duration: 6, ease: "power2.inOut" }, 0);
+      tl.fromTo("#bg-glow-b", { scale: 1.12, x: 40 }, { scale: 0.86, x: -30, duration: 6, ease: "power2.inOut" }, 0);
+      tl.fromTo("#bg-grid", { y: 0 }, { y: -108, duration: 6, ease: "none" }, 0);
+
+      /* rec dot pulses twice, deterministic, no infinite repeat */
+      tl.fromTo("#rec-dot", { opacity: 1 }, { opacity: 0.15, duration: 0.25, ease: "power1.inOut" }, 0.6);
+      tl.to("#rec-dot", { opacity: 1, duration: 0.25, ease: "power1.inOut" }, 0.85);
+      tl.to("#rec-dot", { opacity: 0.15, duration: 0.25, ease: "power1.inOut" }, 4.4);
+      tl.to("#rec-dot", { opacity: 1, duration: 0.25, ease: "power1.inOut" }, 4.65);
+
+      /* --- 01 WRITE / HTML. --- */
+      tl.fromTo("#s1-eyebrow", { opacity: 0, x: -24 }, { opacity: 1, x: 0, duration: 0.32, ease: "power3.out" }, 0.06);
+      tl.fromTo("#s1-a", { y: 64, opacity: 1 }, { y: 0, opacity: 1, duration: 0.52, ease: "expo.out" }, 0);
+      tl.fromTo(
+        "#s1-b",
+        { y: 150, opacity: 0, filter: "blur(10px)" },
+        { y: 0, opacity: 1, filter: "blur(0px)", duration: 0.5, ease: "expo.out" },
+        0.12,
+      );
+      tl.fromTo("#s1-rule", { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: "power3.inOut" }, 0.34);
+      tl.fromTo(
+        "#s1-a",
+        { y: 0, opacity: 1 },
+        { y: -48, opacity: 0, duration: 0.2, ease: "power3.in", immediateRender: false },
+        1.66,
+      );
+      tl.fromTo(
+        "#s1-b",
+        { y: 0, opacity: 1 },
+        { y: -48, opacity: 0, duration: 0.2, ease: "power3.in", immediateRender: false },
+        1.7,
+      );
+      tl.fromTo(
+        "#s1-rule",
+        { scaleX: 1 },
+        { scaleX: 0, duration: 0.18, ease: "power3.in", immediateRender: false },
+        1.66,
+      );
+
+      /* --- 02 RENDER / VIDEO. --- */
+      tl.fromTo("#s2-eyebrow", { opacity: 0, x: -24 }, { opacity: 1, x: 0, duration: 0.3, ease: "power3.out" }, 1.98);
+      tl.fromTo(
+        "#s2-a",
+        { x: 300, opacity: 0, filter: "blur(16px)" },
+        { x: 0, opacity: 1, filter: "blur(0px)", duration: 0.46, ease: "power4.out" },
+        1.92,
+      );
+      tl.fromTo(
+        "#s2-b",
+        { x: -300, opacity: 0, filter: "blur(16px)" },
+        { x: 0, opacity: 1, filter: "blur(0px)", duration: 0.46, ease: "power4.out" },
+        1.99,
+      );
+      tl.fromTo(
+        "#s2-a",
+        { x: 0, opacity: 1 },
+        { x: 150, opacity: 0, duration: 0.19, ease: "power3.in", immediateRender: false },
+        3.43,
+      );
+      tl.fromTo(
+        "#s2-b",
+        { x: 0, opacity: 1 },
+        { x: -150, opacity: 0, duration: 0.19, ease: "power3.in", immediateRender: false },
+        3.45,
+      );
+
+      /* --- 03 HYPER / FRAMES --- */
+      tl.fromTo("#s3-halo", { scale: 0.72, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.8, ease: "power2.out" }, 3.66);
+      tl.fromTo("#s3-eyebrow", { opacity: 0, x: -24 }, { opacity: 1, x: 0, duration: 0.3, ease: "power3.out" }, 3.68);
+      tl.fromTo(
+        "#s3-a",
+        { scale: 1.12, opacity: 0, filter: "blur(14px)" },
+        { scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.56, ease: "power4.out" },
+        3.66,
+      );
+      tl.fromTo(
+        "#s3-b",
+        { scale: 1.12, opacity: 0, filter: "blur(14px)" },
+        { scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.56, ease: "power4.out" },
+        3.73,
+      );
+      tl.fromTo("#s3-tag", { y: 22, opacity: 0 }, { y: 0, opacity: 1, duration: 0.32, ease: "power3.out" }, 3.92);
+
       window.__timelines["main"] = tl;
       tl.seek(0);
     </script>

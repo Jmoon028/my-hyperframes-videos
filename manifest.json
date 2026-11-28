@@ -1,0 +1,19 @@
+{
+  "name": "HyperFrames Studio",
+  "short_name": "HyperFrames",
+  "description": "Pick a niche and a duration, preview the render, and deliver it as a GitHub Release.",
+  "lang": "en",
+  "start_url": "/my-hyperframes-videos/app.html",
+  "scope": "/my-hyperframes-videos/",
+  "display": "standalone",
+  "background_color": "#04060d",
+  "theme_color": "#04060d",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+edge-tts
+yt-dlp
+Pillow
+requests

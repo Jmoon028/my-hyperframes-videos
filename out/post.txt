@@ -1,0 +1,9 @@
+HTML in. Video out.
+
+HyperFrames turns a folder of HTML into a 9:16 render with one command.
+GSAP drives the motion, the grid never loads from a CDN, and the encoder
+writes a clean 1080x1920 MP4 in six seconds of screen time.
+
+Build your own: npx hyperframes render index.html -o out/video.mp4
+
+#hyperframes #gsap #webdev #shorts

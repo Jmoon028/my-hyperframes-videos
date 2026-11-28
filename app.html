@@ -1,0 +1,1287 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>HyperFrames Studio — niche promos, rendered and released</title>
+    <meta
+      name="description"
+      content="Pick a niche and a duration, preview the vertical render, and ship it as a GitHub Release."
+    />
+    <meta name="theme-color" content="#04060d" />
+    <link rel="manifest" href="manifest.json" />
+    <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        /* colour */
+        --bg: #04060d;
+        --surface: #0b1020;
+        --surface-2: #111830;
+        --ink: #f4f7ff;
+        --muted: #9aa4bc;
+        --accent: #00f5c4;
+        --accent-2: #ff2d95;
+        --border: rgba(244, 247, 255, 0.16);
+        --border-strong: rgba(0, 245, 196, 0.55);
+        --danger: #ff8fa3;
+        /* type */
+        --font-display: "Bebas Neue", "Oswald", "Arial Narrow", Impact, sans-serif;
+        --font-text: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+        --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+        --step--1: 0.8125rem;
+        --step-0: 1rem;
+        --step-1: clamp(1.125rem, 1rem + 0.6vw, 1.375rem);
+        --step-2: clamp(1.5rem, 1.2rem + 1.4vw, 2rem);
+        --step-3: clamp(2.25rem, 1.6rem + 3.2vw, 3.5rem);
+        /* space */
+        --s-1: 4px;
+        --s-2: 8px;
+        --s-3: 12px;
+        --s-4: 16px;
+        --s-5: 24px;
+        --s-6: 32px;
+        --s-7: 48px;
+        --s-8: 72px;
+        /* shape */
+        --radius-1: 10px;
+        --radius-2: 20px;
+        --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.5);
+        --shadow-2: 0 24px 60px -28px rgba(0, 245, 196, 0.35);
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        -webkit-text-size-adjust: 100%;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background:
+          radial-gradient(1200px 700px at 15% -10%, rgba(0, 245, 196, 0.12), transparent 70%),
+          radial-gradient(900px 600px at 95% 5%, rgba(255, 45, 149, 0.1), transparent 70%),
+          var(--bg);
+        color: var(--ink);
+        font-family: var(--font-text);
+        font-size: var(--step-0);
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      h1,
+      h2,
+      h3 {
+        font-family: var(--font-display);
+        font-weight: 400;
+        letter-spacing: 0.01em;
+        line-height: 1.02;
+        margin: 0;
+        text-wrap: balance;
+      }
+
+      h1 {
+        font-size: var(--step-3);
+      }
+      h2 {
+        font-size: var(--step-2);
+      }
+      h3 {
+        font-size: var(--step-1);
+        letter-spacing: 0.02em;
+      }
+
+      p {
+        margin: 0;
+        max-width: 68ch;
+        color: var(--muted);
+        text-wrap: pretty;
+      }
+
+      a {
+        color: var(--accent);
+        text-underline-offset: 3px;
+      }
+
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 3px;
+        border-radius: 4px;
+      }
+
+      .wrap {
+        width: min(1120px, 100% - var(--s-6));
+        margin-inline: auto;
+      }
+
+      .skip {
+        position: absolute;
+        left: var(--s-4);
+        top: -100px;
+        z-index: 30;
+        padding: var(--s-3) var(--s-5);
+        background: var(--accent);
+        color: #04060d;
+        font-weight: 700;
+        border-radius: var(--radius-1);
+        text-decoration: none;
+      }
+      .skip:focus {
+        top: var(--s-4);
+      }
+
+      /* ---------- header ---------- */
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--s-4);
+        flex-wrap: wrap;
+        padding-block: var(--s-5);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: var(--s-3);
+        font-family: var(--font-mono);
+        font-size: var(--step--1);
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: var(--ink);
+      }
+      .brand svg {
+        width: 28px;
+        height: 28px;
+        flex: none;
+      }
+      .brand span {
+        color: var(--muted);
+      }
+
+      .top-actions {
+        display: flex;
+        gap: var(--s-2);
+        flex-wrap: wrap;
+      }
+
+      /* ---------- buttons ---------- */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--s-2);
+        min-height: 44px;
+        padding: var(--s-2) var(--s-4);
+        border-radius: var(--radius-1);
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--ink);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 160ms ease-out, border-color 160ms ease-out, transform 160ms ease-out;
+      }
+      .btn:hover {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+      }
+      .btn:active {
+        transform: translateY(1px);
+      }
+      .btn[disabled] {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      .btn--primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #04060d;
+      }
+      .btn--primary:hover {
+        background: #5dffdb;
+        border-color: #5dffdb;
+      }
+      .btn--ghost {
+        background: transparent;
+      }
+
+      /* ---------- hero ---------- */
+      .hero {
+        display: grid;
+        gap: var(--s-3);
+        padding-block: var(--s-7) var(--s-6);
+      }
+      .eyebrow {
+        font-family: var(--font-mono);
+        font-size: var(--step--1);
+        letter-spacing: 0.24em;
+        text-transform: uppercase;
+        color: var(--accent);
+        margin: 0;
+      }
+      .hero h1 span {
+        color: var(--accent);
+      }
+
+      /* ---------- studio ---------- */
+      .studio {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--s-6);
+        padding-bottom: var(--s-8);
+        align-items: start;
+      }
+
+      .studio > * {
+        min-width: 0;
+      }
+
+      @media (min-width: 900px) {
+        .studio {
+          grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+          gap: var(--s-7);
+        }
+      }
+
+      .preview {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-2);
+        padding: var(--s-4);
+        box-shadow: var(--shadow-2);
+        position: sticky;
+        top: var(--s-4);
+      }
+
+      .preview video {
+        display: block;
+        width: 100%;
+        max-height: 62vh;
+        aspect-ratio: 9 / 16;
+        background: #000;
+        border-radius: var(--radius-1);
+        object-fit: contain;
+        border: 1px solid var(--border);
+      }
+
+      .preview-meta {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--s-3);
+        margin-top: var(--s-3);
+        font-family: var(--font-mono);
+        font-size: var(--step--1);
+        color: var(--muted);
+      }
+      .preview-meta strong {
+        color: var(--ink);
+        font-weight: 600;
+      }
+
+      .empty-video {
+        display: none;
+        aspect-ratio: 9 / 16;
+        max-height: 62vh;
+        border: 1px dashed var(--border);
+        border-radius: var(--radius-1);
+        padding: var(--s-5);
+        align-content: center;
+        text-align: center;
+        background: var(--surface-2);
+      }
+      .empty-video.is-shown {
+        display: grid;
+        gap: var(--s-2);
+      }
+      .empty-video p {
+        margin-inline: auto;
+        font-size: var(--step--1);
+      }
+
+      .panel {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-2);
+        padding: var(--s-5);
+      }
+      .panel + .panel {
+        margin-top: var(--s-4);
+      }
+
+      fieldset {
+        border: 0;
+        margin: 0;
+        padding: 0;
+        min-width: 0;
+      }
+      fieldset + fieldset {
+        margin-top: var(--s-6);
+      }
+      legend {
+        padding: 0;
+        font-family: var(--font-mono);
+        font-size: var(--step--1);
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: var(--s-3);
+      }
+
+      .chips {
+        display: grid;
+        gap: var(--s-2);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .chip input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+      }
+
+      .chip label {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-height: 64px;
+        justify-content: center;
+        padding: var(--s-3) var(--s-4);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-1);
+        background: var(--surface-2);
+        cursor: pointer;
+        transition: border-color 160ms ease-out, background-color 160ms ease-out;
+      }
+      .chip label:hover {
+        border-color: var(--border-strong);
+      }
+      .chip input:focus-visible + label {
+        outline: 3px solid var(--accent);
+        outline-offset: 3px;
+      }
+      .chip input:checked + label {
+        border-color: var(--accent);
+        background: rgba(0, 245, 196, 0.1);
+      }
+      .chip input:checked + label .chip-name::after {
+        content: " ✓";
+        color: var(--accent);
+      }
+      .chip-name {
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .chip-note {
+        font-size: var(--step--1);
+        color: var(--muted);
+      }
+
+      .durations {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: var(--s-2);
+      }
+      .durations .chip label {
+        align-items: center;
+        text-align: center;
+        min-height: 52px;
+        font-family: var(--font-mono);
+        font-size: var(--step-1);
+        padding-block: var(--s-2);
+      }
+      .durations .chip input:checked + label .chip-name::after {
+        content: "";
+      }
+
+      .hint {
+        margin-top: var(--s-2);
+        font-size: var(--step--1);
+      }
+
+      .summary-line {
+        margin-top: var(--s-5);
+        padding-top: var(--s-4);
+        border-top: 1px solid var(--border);
+        font-family: var(--font-mono);
+        font-size: var(--step--1);
+        color: var(--muted);
+      }
+      .summary-line strong {
+        color: var(--accent);
+        font-weight: 600;
+      }
+
+      .timer {
+        display: flex;
+        align-items: center;
+        gap: var(--s-4);
+        flex-wrap: wrap;
+        margin-top: var(--s-4);
+      }
+      .timer-readout {
+        display: grid;
+        place-items: center;
+        width: 96px;
+        height: 96px;
+        border-radius: 50%;
+        border: 2px solid var(--border);
+        font-family: var(--font-mono);
+        font-size: var(--step-1);
+        font-variant-numeric: tabular-nums;
+        color: var(--ink);
+      }
+      .timer-readout.is-running {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 4px rgba(0, 245, 196, 0.14);
+      }
+      .timer-copy {
+        flex: 1 1 180px;
+      }
+      .timer-copy p {
+        font-size: var(--step--1);
+      }
+
+      .command {
+        position: relative;
+        margin-top: var(--s-4);
+      }
+      .command pre {
+        margin: 0;
+        padding: var(--s-4);
+        padding-right: var(--s-8);
+        overflow-x: auto;
+        background: #070b16;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-1);
+        font-family: var(--font-mono);
+        font-size: var(--step--1);
+        line-height: 1.7;
+        color: #d9e2f5;
+        white-space: pre;
+      }
+      .command .btn {
+        position: absolute;
+        top: var(--s-2);
+        right: var(--s-2);
+        min-height: 36px;
+        padding: 4px var(--s-3);
+        font-size: var(--step--1);
+      }
+
+      .steps {
+        display: grid;
+        gap: var(--s-4);
+        padding-block: var(--s-8);
+        border-block: 1px solid var(--border);
+      }
+      @media (min-width: 760px) {
+        .steps {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+      }
+      .step {
+        display: grid;
+        gap: var(--s-2);
+        align-content: start;
+      }
+      .step-num {
+        font-family: var(--font-mono);
+        font-size: var(--step--1);
+        color: var(--accent);
+        letter-spacing: 0.2em;
+      }
+      .step p {
+        font-size: var(--step--1);
+      }
+
+      footer {
+        padding-block: var(--s-6) var(--s-7);
+        display: grid;
+        gap: var(--s-3);
+        font-size: var(--step--1);
+      }
+      footer p {
+        font-size: var(--step--1);
+      }
+
+      /* ---------- dialogs ---------- */
+      dialog {
+        width: min(640px, calc(100vw - var(--s-5)));
+        max-height: min(86dvh, 900px);
+        overflow: auto;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-2);
+        background: var(--surface);
+        color: var(--ink);
+        box-shadow: 0 40px 120px -40px rgba(0, 0, 0, 0.9);
+      }
+      dialog::backdrop {
+        background: rgba(2, 4, 10, 0.78);
+        backdrop-filter: blur(3px);
+      }
+      .dialog-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: var(--s-4);
+        padding: var(--s-5) var(--s-5) var(--s-3);
+        border-bottom: 1px solid var(--border);
+        position: sticky;
+        top: 0;
+        background: var(--surface);
+      }
+      .dialog-head h2 {
+        font-size: var(--step-2);
+      }
+      .dialog-body {
+        padding: var(--s-5);
+        display: grid;
+        gap: var(--s-4);
+      }
+      .dialog-body p {
+        font-size: var(--step--1);
+      }
+      .icon-btn {
+        flex: none;
+        width: 44px;
+        height: 44px;
+        display: grid;
+        place-items: center;
+        border-radius: var(--radius-1);
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--ink);
+        cursor: pointer;
+        font-size: 1.25rem;
+        line-height: 1;
+      }
+      .icon-btn:hover {
+        border-color: var(--border-strong);
+      }
+
+      .release-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: var(--s-3);
+      }
+      .release {
+        display: grid;
+        gap: var(--s-1);
+        padding: var(--s-4);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-1);
+        background: var(--surface-2);
+      }
+      .release a {
+        font-weight: 700;
+        font-size: var(--step-1);
+        font-family: var(--font-display);
+        letter-spacing: 0.03em;
+        text-decoration: none;
+      }
+      .release a:hover {
+        text-decoration: underline;
+      }
+      .release-meta {
+        font-family: var(--font-mono);
+        font-size: var(--step--1);
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .release-note {
+        font-size: var(--step--1);
+        color: var(--muted);
+        white-space: pre-wrap;
+      }
+
+      .qr-grid {
+        display: grid;
+        gap: var(--s-4);
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      }
+      .qr-card {
+        display: grid;
+        gap: var(--s-2);
+        justify-items: center;
+        text-align: center;
+        padding: var(--s-4);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-1);
+        background: var(--surface-2);
+      }
+      .qr-card h3 {
+        font-size: var(--step-1);
+      }
+      .qr-card img {
+        width: 100%;
+        max-width: 220px;
+        aspect-ratio: 1;
+        object-fit: contain;
+        background: #fff;
+        border-radius: 8px;
+        padding: var(--s-2);
+      }
+      .qr-missing {
+        width: 100%;
+        max-width: 220px;
+        aspect-ratio: 1;
+        display: none;
+        place-items: center;
+        padding: var(--s-3);
+        border: 1px dashed var(--border);
+        border-radius: 8px;
+        font-family: var(--font-mono);
+        font-size: 0.75rem;
+        color: var(--muted);
+        line-height: 1.4;
+      }
+      .qr-card.is-missing img {
+        display: none;
+      }
+      .qr-card.is-missing .qr-missing {
+        display: grid;
+      }
+
+      .visually-hidden {
+        position: absolute !important;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+          scroll-behavior: auto !important;
+        }
+      }
+
+      @media (max-width: 559px) {
+        .chips {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .preview {
+          position: static;
+        }
+        .command {
+          display: grid;
+          gap: var(--s-2);
+        }
+        .command pre {
+          padding-right: var(--s-4);
+          order: 2;
+        }
+        .command .btn {
+          position: static;
+          order: 1;
+          justify-self: start;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#studio">Skip to the studio</a>
+
+    <header class="wrap">
+      <div class="top">
+        <p class="brand">
+          <svg viewBox="0 0 512 512" aria-hidden="true" focusable="false">
+            <rect width="512" height="512" rx="96" fill="#0b1020" />
+            <path
+              d="M150 128v256M150 256h108M258 128v256"
+              stroke="#f4f7ff"
+              stroke-width="34"
+              stroke-linecap="round"
+              fill="none"
+            />
+            <path
+              d="M318 168h84M360 168v216h84"
+              stroke="#00f5c4"
+              stroke-width="34"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              fill="none"
+            />
+          </svg>
+          HyperFrames <span>/ studio</span>
+        </p>
+        <nav class="top-actions" aria-label="Studio">
+          <button class="btn btn--ghost" type="button" data-open="releases-dialog">
+            Video history
+          </button>
+          <button class="btn" type="button" data-open="support-dialog">Support</button>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <div class="wrap">
+        <section class="hero" aria-labelledby="page-title">
+          <p class="eyebrow">1080 × 1920 · release-ready</p>
+          <h1 id="page-title">
+            Pick the niche.<br />
+            <span>Ship the reel.</span>
+          </h1>
+          <p>
+            Every build is a vertical 30-to-60 second HyperFrames render, published as a GitHub
+            Release with the caption in <code>out/post.txt</code>. Choose below and the studio
+            writes the exact command for you.
+          </p>
+        </section>
+
+        <section class="studio" id="studio" aria-labelledby="studio-title">
+          <h2 id="studio-title" class="visually-hidden">Studio</h2>
+
+          <div class="preview">
+            <video
+              id="preview-video"
+              src="out/video.mp4"
+              controls
+              playsinline
+              preload="metadata"
+              aria-label="Preview of the rendered vertical video"
+              aria-describedby="preview-caption"
+            >
+              Your browser cannot play MP4 video.
+              <a href="out/video.mp4">Download the render instead.</a>
+            </video>
+            <div class="empty-video" id="preview-empty" role="status">
+              <h3>No render in this folder yet</h3>
+              <p>
+                Run the render command below, then reload this page. The player picks up
+                <code>out/video.mp4</code> automatically.
+              </p>
+            </div>
+            <div class="preview-meta" id="preview-caption">
+              <span>Preview · <strong>out/video.mp4</strong></span>
+              <span>H.264 · 9:16</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="panel">
+              <div id="studio-form" role="group" aria-label="Video settings">
+                <fieldset>
+                  <legend>Niche style</legend>
+                  <div class="chips">
+                    <div class="chip">
+                      <input
+                        type="radio"
+                        id="niche-viral"
+                        name="niche"
+                        value="Viral Facts"
+                        data-template="facts"
+                        checked
+                      />
+                      <label for="niche-viral">
+                        <span class="chip-name">Viral Facts</span>
+                        <span class="chip-note">Bold number, one reveal line</span>
+                      </label>
+                    </div>
+                    <div class="chip">
+                      <input
+                        type="radio"
+                        id="niche-finance"
+                        name="niche"
+                        value="Finance"
+                        data-template="finance"
+                      />
+                      <label for="niche-finance">
+                        <span class="chip-name">Finance</span>
+                        <span class="chip-note">Chart beat, figure on the drop</span>
+                      </label>
+                    </div>
+                    <div class="chip">
+                      <input
+                        type="radio"
+                        id="niche-gaming"
+                        name="niche"
+                        value="Gaming"
+                        data-template="gaming"
+                      />
+                      <label for="niche-gaming">
+                        <span class="chip-name">Gaming</span>
+                        <span class="chip-note">Fast cuts, glitch wipes</span>
+                      </label>
+                    </div>
+                    <div class="chip">
+                      <input
+                        type="radio"
+                        id="niche-motivation"
+                        name="niche"
+                        value="Motivation"
+                        data-template="motivation"
+                      />
+                      <label for="niche-motivation">
+                        <span class="chip-name">Motivation</span>
+                        <span class="chip-note">Slow build, single takeaway</span>
+                      </label>
+                    </div>
+                  </div>
+                </fieldset>
+
+                <fieldset>
+                  <legend>Duration</legend>
+                  <div class="chips durations">
+                    <div class="chip">
+                      <input
+                        type="radio"
+                        id="dur-30"
+                        name="duration"
+                        value="30"
+                        checked
+                      />
+                      <label for="dur-30">
+                        <span class="chip-name">30s</span>
+                        <span class="chip-note">Shortest allowed</span>
+                      </label>
+                    </div>
+                    <div class="chip">
+                      <input type="radio" id="dur-45" name="duration" value="45" />
+                      <label for="dur-45">
+                        <span class="chip-name">45s</span>
+                        <span class="chip-note">Swappable</span>
+                      </label>
+                    </div>
+                    <div class="chip">
+                      <input type="radio" id="dur-60" name="duration" value="60" />
+                      <label for="dur-60">
+                        <span class="chip-name">60s</span>
+                        <span class="chip-note">Full cut</span>
+                      </label>
+                    </div>
+                  </div>
+                  <p class="hint">30 seconds is the floor — anything shorter gets rejected at review.</p>
+                </fieldset>
+              </div>
+
+              <p class="summary-line" aria-live="polite">
+                Selected: <strong id="summary">Viral Facts · 30s</strong>
+              </p>
+            </div>
+
+            <div class="panel">
+              <h3>Render countdown</h3>
+              <div class="timer">
+                <output class="timer-readout" id="timer-readout" for="start-timer">0:00</output>
+                <div class="timer-copy">
+                  <p id="timer-note">
+                    Estimated time for a <strong id="timer-estimate">40s</strong> build. The clock
+                    is an estimate for the render run — the CLI is the thing that actually encodes.
+                  </p>
+                </div>
+              </div>
+              <div class="timer" role="group" aria-label="Render countdown controls">
+                <button class="btn btn--primary" type="button" id="start-timer">
+                  Start countdown
+                </button>
+                <button class="btn" type="button" id="reset-timer">Reset</button>
+              </div>
+              <p class="hint" id="timer-status" role="status" aria-live="polite">
+                Countdown idle.
+              </p>
+            </div>
+
+            <div class="panel">
+              <h3>Build and deliver</h3>
+              <p class="hint">
+                Copy this into the terminal. It renders the 9:16 cut, then opens a GitHub Release on
+                <code>Jmoon028/my-hyperframes-videos</code> with the caption attached.
+              </p>
+              <div class="command">
+                <pre id="command-text" tabindex="0" aria-label="Build and release commands"><code id="command-code"></code></pre>
+                <button class="btn" type="button" id="copy-command">Copy</button>
+              </div>
+              <p class="hint" id="copy-status" role="status" aria-live="polite"></p>
+            </div>
+          </div>
+        </section>
+
+        <section class="steps" aria-labelledby="steps-title">
+          <h2 id="steps-title" class="visually-hidden">How delivery works</h2>
+          <div class="step">
+            <span class="step-note step-num">Step 01</span>
+            <h3>Render</h3>
+            <p>
+              <code>npx hyperframes render</code> with a local GSAP build in
+              <code>assets/vendor/</code>. Nothing loads from a CDN, so a render never dies on
+              network.
+            </p>
+          </div>
+          <div class="step">
+            <span class="step-num">Step 02</span>
+            <h3>Caption</h3>
+            <p>
+              The hook and hashtags live in <code>out/post.txt</code> and ride along as the release
+              notes.
+            </p>
+          </div>
+          <div class="step">
+            <span class="step-num">Step 03</span>
+            <h3>Release</h3>
+            <p>
+              <code>gh release create</code> publishes the MP4 under a dated tag, so every video
+              in the history has a stable link.
+            </p>
+          </div>
+        </section>
+
+        <footer>
+          <p>
+            Renders and releases are public:
+            <a href="https://github.com/Jmoon028/my-hyperframes-videos/releases"
+              >Jmoon028/my-hyperframes-videos</a
+            >.
+          </p>
+          <p>
+            Support runs on QR only. Open
+            <button class="btn btn--ghost" type="button" data-open="support-dialog">
+              Support
+            </button>
+            to scan a GCash or Maya code.
+          </p>
+        </footer>
+      </div>
+    </main>
+
+    <dialog id="releases-dialog" aria-labelledby="releases-title">
+      <div class="dialog-head">
+        <div>
+          <h2 id="releases-title">Video history</h2>
+          <p id="releases-sub">Public releases from Jmoon028/my-hyperframes-videos.</p>
+        </div>
+        <button class="icon-btn" type="button" data-close aria-label="Close video history">
+          &times;
+        </button>
+      </div>
+      <div class="dialog-body">
+        <p id="releases-status" role="status" aria-live="polite">Loading releases…</p>
+        <ul class="release-list" id="release-list"></ul>
+        <p>
+          <a href="https://github.com/Jmoon028/my-hyperframes-videos/releases"
+            >Open the releases page on GitHub</a
+          >
+        </p>
+      </div>
+    </dialog>
+
+    <dialog id="support-dialog" aria-labelledby="support-title">
+      <div class="dialog-head">
+        <div>
+          <h2 id="support-title">Support the studio</h2>
+          <p id="support-sub">Scan the code with your e-wallet app. No numbers, no forms.</p>
+        </div>
+        <button class="icon-btn" type="button" data-close aria-label="Close support">
+          &times;
+        </button>
+      </div>
+      <div class="dialog-body">
+        <div class="qr-grid">
+          <div class="qr-card" id="qr-gcash">
+            <h3>GCash</h3>
+            <img src="assets/gcash-qr.png" alt="GCash payment QR code" width="220" height="220" />
+            <div class="qr-missing" id="qr-gcash-missing">
+              <p>
+                GCash QR not uploaded yet. Drop <code>assets/gcash-qr.png</code> into the repo.
+              </p>
+            </div>
+          </div>
+          <div class="qr-card" id="qr-maya">
+            <h3>Maya</h3>
+            <img src="assets/maya-qr.png" alt="Maya payment QR code" width="220" height="220" />
+            <div class="qr-missing" id="qr-maya-missing">
+              <p>
+                Maya QR not uploaded yet. Drop <code>assets/maya-qr.png</code> into the repo.
+              </p>
+            </div>
+          </div>
+        </div>
+        <p>
+          The QR codes are the only payment path here — the studio never asks for a phone number,
+          an OTP or a login. If a code does not load, the card says so instead of showing a blank
+          square.
+        </p>
+      </div>
+    </dialog>
+
+    <script>
+      (function () {
+        "use strict";
+
+        var form = document.getElementById("studio-form");
+        var summary = document.getElementById("summary");
+        var commandCode = document.getElementById("command-code");
+        var copyBtn = document.getElementById("copy-command");
+        var copyStatus = document.getElementById("copy-status");
+        var timerReadout = document.getElementById("timer-readout");
+        var timerStatus = document.getElementById("timer-status");
+        var timerEstimate = document.getElementById("timer-estimate");
+        var startTimer = document.getElementById("start-timer");
+        var resetTimer = document.getElementById("reset-timer");
+        var video = document.getElementById("preview-video");
+        var emptyPanel = document.getElementById("preview-empty");
+
+        var REPO = "Jmoon028/my-hyperframes-videos";
+        var OVERHEAD_SECONDS = 10;
+
+        function pad(n) {
+          return String(n).padStart(2, "0");
+        }
+
+        function fmt(seconds) {
+          var s = Math.max(0, Math.round(seconds));
+          return Math.floor(s / 60) + ":" + pad(s % 60);
+        }
+
+        function selection() {
+          var nicheInput = form.querySelector('input[name="niche"]:checked');
+          var durationInput = form.querySelector('input[name="duration"]:checked');
+          return {
+            niche: nicheInput ? nicheInput.value : "Viral Facts",
+            duration: durationInput ? parseInt(durationInput.value, 10) : 30,
+            template: nicheInput ? nicheInput.dataset.template : "facts"
+          };
+        }
+
+        function slug(text) {
+          return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+        }
+
+        function tag(sel) {
+          var d = new Date();
+          var stamp =
+            d.getUTCFullYear() +
+            pad(d.getUTCMonth() + 1) +
+            pad(d.getUTCDate()) +
+            "-" +
+            pad(d.getUTCHours()) +
+            pad(d.getUTCMinutes());
+          return "v" + stamp + "-" + slug(sel.niche) + "-" + sel.duration + "s";
+        }
+
+        function command(sel) {
+          return [
+            "# 1. render the 9:16 cut (" + sel.template + " template, " + sel.duration + "s)",
+            "npx hyperframes render index.html --end " + sel.duration + " -q delivery -o out/video.mp4",
+            "",
+            "# 2. publish it with the caption as the release notes",
+            'gh release create "' + tag(sel) + '" out/video.mp4 \\',
+            '  --repo ' + REPO + ' \\',
+            '  --title "' + sel.niche + " · " + sel.duration + 's" \\',
+            "  --notes-file out/post.txt"
+          ].join("\n");
+        }
+
+        function render() {
+          var sel = selection();
+          summary.textContent = sel.niche + " · " + sel.duration + "s";
+          timerEstimate.textContent = sel.duration + OVERHEAD_SECONDS + "s";
+          commandCode.textContent = command(sel);
+          if (running) stop("Countdown reset for " + sel.niche + " · " + sel.duration + "s.");
+        }
+
+        // ---- countdown ----
+        var running = false;
+        var endAt = 0;
+        var tick = null;
+
+        function paint(msLeft) {
+          timerReadout.textContent = fmt(msLeft / 1000);
+        }
+
+        function stop(message) {
+          running = false;
+          clearInterval(tick);
+          tick = null;
+          startTimer.disabled = false;
+          startTimer.textContent = "Start countdown";
+          timerReadout.classList.remove("is-running");
+          if (message) timerStatus.textContent = message;
+        }
+
+        function start() {
+          var sel = selection();
+          var seconds = sel.duration + OVERHEAD_SECONDS;
+          running = true;
+          endAt = Date.now() + seconds * 1000;
+          startTimer.disabled = true;
+          timerReadout.classList.add("is-running");
+          paint(seconds * 1000);
+          timerStatus.textContent =
+            "Countdown running for a " + sel.niche + " build: " + seconds + " seconds estimated.";
+          tick = setInterval(function () {
+            var left = endAt - Date.now();
+            if (left <= 0) {
+              paint(0);
+              stop("Countdown finished. Check out/video.mp4, then publish the release.");
+              return;
+            }
+            paint(left);
+          }, 250);
+        }
+
+        startTimer.addEventListener("click", start);
+        resetTimer.addEventListener("click", function () {
+          paint(0);
+          stop("Countdown idle.");
+        });
+
+        form.addEventListener("change", render);
+
+        // ---- copy ----
+        copyBtn.addEventListener("click", function () {
+          var text = commandCode.textContent;
+          function done() {
+            copyStatus.textContent = "Command copied. Paste it in the repo root.";
+          }
+          function failed() {
+            copyStatus.textContent =
+              "Copy failed. Select the command text and press Control+C.";
+          }
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, failed);
+          } else {
+            failed();
+          }
+        });
+
+        // ---- dialogs ----
+        var openers = {};
+        document.querySelectorAll("[data-open]").forEach(function (btn) {
+          openers[btn.dataset.open] = btn;
+        });
+        document.querySelectorAll("dialog").forEach(function (dlg) {
+          dlg.addEventListener("close", function () {
+            var opener = openers[dlg.id];
+            if (opener) opener.focus();
+          });
+          dlg.querySelectorAll("[data-close]").forEach(function (close) {
+            close.addEventListener("click", function () {
+              dlg.close();
+            });
+          });
+        });
+
+        document.querySelectorAll("[data-open]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var dlg = document.getElementById(btn.dataset.open);
+            if (!dlg) return;
+            if (btn.dataset.open === "releases-dialog") loadReleases();
+            if (typeof dlg.showModal === "function") dlg.showModal();
+            else dlg.setAttribute("open", "");
+            var heading = dlg.querySelector("h2");
+            if (heading) {
+              heading.setAttribute("tabindex", "-1");
+              heading.focus();
+            }
+          });
+        });
+
+        // ---- releases ----
+        var releasesLoaded = false;
+        var status = document.getElementById("releases-status");
+        var list = document.getElementById("release-list");
+
+        function releaseItem(rel) {
+          var li = document.createElement("li");
+          li.className = "release";
+
+          var a = document.createElement("a");
+          a.href = rel.html_url;
+          a.textContent = rel.name || rel.tag_name;
+          li.appendChild(a);
+
+          var meta = document.createElement("span");
+          meta.className = "release-meta";
+          var when = rel.published_at ? new Date(rel.published_at).toLocaleDateString() : "unpublished";
+          var size = 0;
+          (rel.assets || []).forEach(function (asset) {
+            size += asset.size || 0;
+          });
+          meta.textContent = rel.tag_name + " · " + when + (size ? " · " + (size / 1048576).toFixed(1) + " MB" : "");
+          li.appendChild(meta);
+
+          if (rel.body) {
+            var note = document.createElement("span");
+            note.className = "release-note";
+            note.textContent = rel.body.slice(0, 180);
+            li.appendChild(note);
+          }
+          return li;
+        }
+
+        function loadReleases() {
+          if (releasesLoaded) return;
+          releasesLoaded = true;
+          fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=20", {
+            headers: { Accept: "application/vnd.github+json" }
+          })
+            .then(function (r) {
+              if (!r.ok) throw new Error("HTTP " + r.status);
+              return r.json();
+            })
+            .then(function (rels) {
+              list.textContent = "";
+              if (!rels.length) {
+                status.textContent = "No releases yet. Publish the first one with gh release create.";
+                return;
+              }
+              status.textContent = rels.length + " release" + (rels.length === 1 ? "" : "s") + " found.";
+              rels.forEach(function (rel) {
+                list.appendChild(releaseItem(rel));
+              });
+            })
+            .catch(function () {
+              releasesLoaded = false;
+              status.textContent =
+                "Could not reach the GitHub API from this browser. Open the releases page instead.";
+            });
+        }
+
+        // ---- support QR fallbacks ----
+        document.querySelectorAll(".qr-card img").forEach(function (img) {
+          function missing() {
+            img.parentElement.classList.add("is-missing");
+          }
+          img.addEventListener("error", missing);
+          if (img.complete && img.naturalWidth === 0) missing();
+        });
+
+        // ---- video empty state ----
+        video.addEventListener("error", function () {
+          video.hidden = true;
+          emptyPanel.classList.add("is-shown");
+        });
+
+        render();
+
+        // ---- service worker ----
+        if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
+          window.addEventListener("load", function () {
+            navigator.serviceWorker.register("sw.js").catch(function () {});
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>
