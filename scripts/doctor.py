@@ -22,6 +22,10 @@ for pkg in ["edge_tts", "PIL", "requests"]:
 gsap = os.path.join(ROOT, "assets", "vendor", "gsap.min.js")
 checks["assets/vendor/gsap.min.js"] = gsap if os.path.isfile(gsap) else None
 
+# AGENTS.md: the 3D modes use the bundled Three.js build, also never a CDN.
+three = os.path.join(ROOT, "assets", "vendor", "three.min.js")
+checks["assets/vendor/three.min.js"] = three if os.path.isfile(three) else None
+
 missing = [k for k, v in checks.items() if not v]
 if missing:
     print("MISSING:", ", ".join(missing))

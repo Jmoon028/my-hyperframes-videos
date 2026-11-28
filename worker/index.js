@@ -15,6 +15,8 @@ const DURATIONS = [30, 45, 60];
 const FRAME_RATES = [30, 60];
 const PRO_FRAME_RATE = 60;
 const MODES = ["generate", "extend"];
+// Visual modes (AGENTS.md "Visual modes"): the Worker only passes the choice on.
+const STYLES = ["auto", "2d-motion", "3d-roblox", "3d-pixar"];
 
 const GEN_LIMIT = 3;
 const GEN_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -22,6 +24,13 @@ const EXTEND_LIMIT = 3;
 const EXTEND_WINDOW_MS = 5 * 60 * 60 * 1000;
 const PRO_TRY_LIMIT = 20;
 const PRO_TRY_WINDOW_MS = 60 * 60 * 1000;
+// 3D Pixar Art needs 5–6 stills per video, so the image budget is generous but finite.
+const IMAGE_LIMIT = 30;
+const IMAGE_WINDOW_MS = 60 * 60 * 1000;
+const IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
+const IMAGE_PROMPT_MAX = 2000;
+const IMAGE_STEPS = [1, 2, 3, 4, 5, 6, 7, 8];
+const IMAGE_TIMEOUT_MS = 60000;
 
 const IDEMPOTENCY_TTL_S = 600;
 const RELEASES_TTL_S = 120;
@@ -188,6 +197,7 @@ const FIELD_TYPES = {
   fps: "number",
   resolution: "string",
   mode: "string",
+  style: "string",
   proCode: "string",
   dryRun: "boolean",
 };
@@ -219,9 +229,13 @@ function readBody(body) {
   if (!MODES.includes(mode)) {
     return { error: fail(400, "invalid_mode", 'Mode must be "generate" or "extend".', { allowed: MODES }) };
   }
+  const style = body.style === undefined ? "auto" : body.style;
+  if (!STYLES.includes(style)) {
+    return { error: fail(400, "invalid_style", "Visual mode must be auto, 2d-motion, 3d-roblox or 3d-pixar.", { allowed: STYLES }) };
+  }
   const proCode = typeof body.proCode === "string" ? body.proCode.trim() : "";
   if (proCode.length > 200) return { error: fail(400, "invalid_pro_code", "That code is not valid.") };
-  return { value: { prompt, duration, fps, resolution, mode, proCode, dryRun } };
+  return { value: { prompt, duration, fps, resolution, mode, style, proCode, dryRun } };
 }
 
 function proCodes(env) {
@@ -355,6 +369,7 @@ async function handleDispatch(request, env) {
         fps: String(value.fps),
         resolution: value.resolution,
         mode: value.mode,
+        style: value.style,
       },
     }),
   });
@@ -382,12 +397,13 @@ async function handleDispatch(request, env) {
     duration: value.duration,
     fps: value.fps,
     resolution: value.resolution,
+    style: value.style,
     pro,
     dispatchedAt: new Date().toISOString(),
     quota,
   };
   if (idemStore) await kvPut(env, idemStore, JSON.stringify(payload), IDEMPOTENCY_TTL_S);
-  log({ evt: "dispatch.ok", reqId, mode: value.mode, fps: value.fps, resolution: value.resolution, pro });
+  log({ evt: "dispatch.ok", reqId, mode: value.mode, style: value.style, fps: value.fps, resolution: value.resolution, pro });
   return json(payload, 200);
 }
 
@@ -481,9 +497,90 @@ async function handleReleases(request, env) {
   return json({ releases, cached: false }, 200);
 }
 
+// 3D Pixar Art stills: one PNG per call from Cloudflare Workers AI (flux-1-schnell).
+// The `AI` binding comes from `[ai] binding = "AI"` in wrangler.toml, so there is no API key.
+async function handleGenerateImage(request, env) {
+  const reqId = requestId();
+  const ip = clientIp(request);
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return fail(400, "invalid_json", "The request body must be JSON.");
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return fail(400, "invalid_json", "The request body must be a JSON object.");
+  }
+  const unknown = Object.keys(body).filter((key) => key !== "prompt" && key !== "steps");
+  if (unknown.length) {
+    return fail(400, "unknown_field", `Unknown field(s): ${unknown.join(", ")}.`, { fields: unknown });
+  }
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  if (!prompt) return fail(400, "invalid_prompt", "Describe the image you want.");
+  if (prompt.length > IMAGE_PROMPT_MAX) {
+    return fail(400, "invalid_prompt", `Keep the prompt to ${IMAGE_PROMPT_MAX} characters or fewer.`, { max: IMAGE_PROMPT_MAX });
+  }
+  const steps = body.steps === undefined ? 4 : body.steps;
+  if (!IMAGE_STEPS.includes(steps)) {
+    return fail(400, "invalid_steps", "steps must be a whole number from 1 to 8.", { allowed: IMAGE_STEPS });
+  }
+
+  if (!env.AI || typeof env.AI.run !== "function") {
+    log({ evt: "image.unavailable", reqId });
+    return fail(503, "ai_unavailable", "Image generation is not configured: deploy the Worker with the AI binding.");
+  }
+
+  const key = `img:${ip}`;
+  const state = windowState(await readStamps(env, key), Date.now(), IMAGE_LIMIT, IMAGE_WINDOW_MS);
+  if (state.remaining <= 0) {
+    log({ evt: "image.quota_exceeded", reqId });
+    return quotaExceeded(state.resetAt);
+  }
+  const stamp = Date.now();
+  await writeStamps(env, key, [...state.live, stamp], IMAGE_WINDOW_MS);
+
+  const release = async () => {
+    await writeStamps(env, key, (await readStamps(env, key)).filter((at) => at !== stamp), IMAGE_WINDOW_MS);
+  };
+
+  let result;
+  let timer;
+  try {
+    result = await Promise.race([
+      env.AI.run(IMAGE_MODEL, { prompt, steps }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("image timeout")), IMAGE_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (err) {
+    await release();
+    log({ evt: "image.error", reqId, message: err.message });
+    return fail(502, "image_failed", "The image model did not answer. Try again in a moment.");
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const base64 = result && typeof result.image === "string" ? result.image : "";
+  if (!base64) {
+    await release();
+    log({ evt: "image.error", reqId, message: "no image in model response" });
+    return fail(502, "image_failed", "The image model returned no image.");
+  }
+
+  log({ evt: "image.ok", reqId, steps, bytes: base64.length });
+  return json({ model: IMAGE_MODEL, prompt, steps, mediaType: "image/png", image: `data:image/png;base64,${base64}` }, 200);
+}
+
 // ------------------------------------------------------------------- worker
 
-const ROUTES = { "/dispatch": "POST", "/verify-pro": "POST", "/status": "GET", "/releases": "GET" };
+const ROUTES = {
+  "/dispatch": "POST",
+  "/verify-pro": "POST",
+  "/generate-image": "POST",
+  "/status": "GET",
+  "/releases": "GET",
+};
 
 export default {
   async fetch(request, env) {
@@ -500,11 +597,12 @@ export default {
     let response;
     try {
       if (route === "POST /dispatch") response = await handleDispatch(request, env);
+      else if (route === "POST /generate-image") response = await handleGenerateImage(request, env);
       else if (route === "POST /verify-pro") response = await handleVerifyPro(request, env);
       else if (route === "GET /status") response = await handleStatus(request, env);
       else if (route === "GET /releases") response = await handleReleases(request, env);
       else if (ROUTES[path]) response = fail(405, "method_not_allowed", `${path} only accepts ${ROUTES[path]}.`);
-      else response = fail(404, "not_found", "Unknown route. Use /dispatch, /verify-pro, /status or /releases.");
+      else response = fail(404, "not_found", "Unknown route. Use /dispatch, /generate-image, /verify-pro, /status or /releases.");
     } catch (err) {
       log({ evt: "worker.error", route, message: err.message });
       response = fail(500, "internal_error", "The studio proxy failed. Try again.");

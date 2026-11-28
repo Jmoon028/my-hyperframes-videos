@@ -20,7 +20,13 @@ ALLOWED_ORIGINS = "https://jmoon028.github.io,https://github.io,http://localhost
 # Without the binding the Worker keeps the window in memory per isolate.
 [[kv_namespaces]]
 binding = "RATE"
-id = "00000000000000000000000000000000"
+id = "6c9a0084f5484a9ca5fca194b431471d"
+
+# Workers AI: 3D Pixar Art stills from @cf/black-forest-labs/flux-1-schnell.
+# The binding gives worker/index.js `env.AI` with no API key and no per-image bill
+# beyond the account's free Workers AI allocation.
+[ai]
+binding = "AI"
 
 [observability]
 enabled = true

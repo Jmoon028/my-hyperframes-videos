@@ -8,10 +8,11 @@ MP4.
 
 These four are specific to this repo and outrank the general guidance below.
 
-1. **GSAP comes from the local copy.** Load `assets/vendor/gsap.min.js`, never a CDN
-   (`cdn.jsdelivr.net`, `unpkg.com`, `cdnjs.cloudflare.com`). The render sandbox has no
+1. **GSAP and Three.js come from the local copies.** Load `assets/vendor/gsap.min.js`, and
+   for the 3D modes `assets/vendor/three.min.js` (Three.js r149, UMD global `THREE`), never a
+   CDN (`cdn.jsdelivr.net`, `unpkg.com`, `cdnjs.cloudflare.com`). The render sandbox has no
    network for third-party hosts, so a CDN link produces an unanimated video, silently.
-   `node scripts/doctor.py` fails when the local file is missing.
+   `node scripts/doctor.py` fails when either local file is missing.
 2. **Every video runs at least 30 seconds.** A composition's `data-duration` (or its timeline
    sum) is ≥ 30s. Durations we ship: 30s, 45s, 60s. Shorter cuts are drafts in `out/` and are
    never released.
@@ -126,6 +127,36 @@ Fix all errors before presenting the result. Warnings should be reviewed before 
 
 Then look at what you changed: `npx hyperframes snapshot --at <seconds>` (or `--range START,END`, `--composition <id>`) at the moments you edited, and read the frames before you reply. A passing check does not show how it looks.
 
+## Visual modes — the `style` input
+
+`app.html` sends `style` to `worker/index.js`, which forwards it to `generate-video.yml` as a
+dispatch input. Every composition follows the rules above; the mode only changes the visuals.
+
+- `auto` — the agent picks what fits the prompt. Default.
+- `2d-motion` — HTML/CSS kinetic type, shapes, gradients and GSAP. The house look of this repo.
+- `3d-roblox` — real-time WebGL with `assets/vendor/three.min.js` (regular `<script>`, global
+  `THREE`, no CDN, no `import`). One `THREE.Scene` per scene with a `PerspectiveCamera`,
+  a directional key light plus ambient fill, `renderer.shadowMap.enabled = true` and a
+  shadow-receiving ground. Characters are blocky `BoxGeometry` head/torso/limbs built from
+  articulated `THREE.Group` shoulder and hip joints: each limb hangs from a pivot group placed
+  at its joint, so rotating the pivot swings the whole arm or leg. Walking swings opposite arm
+  and leg in the same phase and is driven by the timeline clock (a GSAP tween or a
+  `renderer.setAnimationLoop` gated on the composition clock), never `Date.now()` or
+  `Math.random()`. Time the walk, cuts and camera moves off `assets/narration_words.json`
+  (word-level `{word, start, end}` timings written by `scripts/voiceover.py`); when the file is
+  absent, use fixed beat timings. Call `renderer.render(scene, camera)` from a GSAP ticker or
+  `onUpdate` so a seek reproduces the exact frame, and keep the whole scene inside a `.clip`
+  element with `data-start` like any other scene.
+- `3d-pixar` — 5–6 custom 3D Pixar-style scene stills produced *before* rendering by the
+  Worker's `POST /generate-image` (`@cf/black-forest-labs/flux-1-schnell` through the `AI`
+  binding in `wrangler.toml`), saved as `assets/pixar/scene-1.png` … `scene-6.png` and
+  committed with the render, then animated in HTML with smooth camera pushes, pans, parallax
+  and depth-of-field blur over the stills, timed to `assets/narration_words.json`. Never call
+  the network at render time: the stills are already local files.
+
+Both 3D modes cost ₱0: `three.min.js` is bundled in this repo and the Pixar stills come from
+our own Worker's `env.AI`, not a paid API.
+
 ## Key Rules
 
 1. Every timed element needs `data-start` and a duration. `data-start` is what marks it as timed; `data-track-index` is an optional Studio display lane the render never reads
@@ -155,3 +186,6 @@ Then look at what you changed: `npx hyperframes snapshot --at <seconds>` (or `--
    ```
    Check the joined length with `ffprobe -v error -show_entries format=duration -of csv=p=0 out/video.mp4`
    before publishing.
+10. 3D runs follow the visual-mode rules: `assets/vendor/three.min.js` only for `3d-roblox`,
+    `assets/pixar/scene-*.png` fetched once from our Worker's `POST /generate-image` before the
+    render for `3d-pixar`, and animation timed to `assets/narration_words.json` when it exists.

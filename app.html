@@ -460,6 +460,15 @@
       .seg button.is-locked {
         border-style: dashed;
       }
+      .options + .modes {
+        margin-top: var(--s-5);
+      }
+      .modes legend {
+        margin-bottom: var(--s-2);
+      }
+      .modes .seg button {
+        flex: 1 1 46%;
+      }
       .pro-tag {
         display: inline-block;
         margin-left: 4px;
@@ -937,6 +946,25 @@
                 </fieldset>
               </div>
 
+              <fieldset class="modes">
+                <legend>Visual mode</legend>
+                <div class="seg" role="group" aria-label="Visual mode" id="seg-style">
+                  <button type="button" data-value="auto" aria-pressed="true">Auto</button>
+                  <button type="button" data-value="2d-motion" aria-pressed="false">2D Motion</button>
+                  <button type="button" data-value="3d-roblox" aria-pressed="false">
+                    3D Roblox/CGI
+                  </button>
+                  <button type="button" data-value="3d-pixar" aria-pressed="false">
+                    3D Pixar Art
+                  </button>
+                </div>
+                <p class="hint" id="style-hint">
+                  3D Roblox/CGI animates walking blocky characters in real time with the local
+                  Three.js build; 3D Pixar Art renders five or six custom scene stills first. Both
+                  cost ₱0.
+                </p>
+              </fieldset>
+
               <p class="plan-line">
                 <span class="badge" id="plan-badge">Free</span>
                 <span id="plan-note">Three videos a day, three extends per five hours. Pro lifts both.</span>
@@ -1192,17 +1220,21 @@
         var segDuration = document.getElementById("seg-duration");
         var segFps = document.getElementById("seg-fps");
         var segResolution = document.getElementById("seg-resolution");
+        var segStyle = document.getElementById("seg-style");
 
         var REPO = "Jmoon028/my-hyperframes-videos";
         // Public proxy that holds the GitHub token (worker/index.js, wrangler.toml).
         // Paste the URL `npx wrangler deploy` prints, e.g.
         // "https://hyperframes-studio.<your-subdomain>.workers.dev". While it is empty
         // Generate explains the gap and releases read api.github.com directly.
-        var WORKER_URL = "";
+        var WORKER_URL = "https://hyperframes-studio.jmoon028.workers.dev";
         var PRO_CODE_KEY = "mlai-pro-code";
         var DURATION_KEY = "mlai-duration";
         var FPS_KEY = "mlai-fps";
         var RESOLUTION_KEY = "mlai-resolution";
+        var STYLE_KEY = "mlai-style";
+        // Mirrors STYLES in worker/index.js and the style input of generate-video.yml.
+        var STYLES = ["auto", "2d-motion", "3d-roblox", "3d-pixar"];
         var POLL_MS = 10000;
         var POLL_LIMIT_MS = 45 * 60 * 1000;
         var GEN_LIMIT = 3;
@@ -1211,6 +1243,7 @@
         var duration = 30;
         var fps = 30;
         var resolution = "1080p";
+        var styleMode = "auto";
         var quota = null;
         var extendRemaining = EXTEND_LIMIT;
         var generateRemaining = GEN_LIMIT;
@@ -1443,6 +1476,19 @@
           return "1440p 2K";
         });
 
+        // Visual mode is free in every tier; it only tells the Worker which look to build.
+        if (segStyle) {
+          segStyle.addEventListener("click", function (event) {
+            var btn = event.target.closest("button");
+            if (!btn) return;
+            var value = btn.dataset.value;
+            if (STYLES.indexOf(value) === -1) return;
+            styleMode = value;
+            writeLocal(STYLE_KEY, value);
+            markSeg(segStyle, value);
+          });
+        }
+
         function jsonResponse(r) {
           return r
             .json()
@@ -1591,7 +1637,7 @@
           setBusy(true);
           setStatus("running", mode === "extend" ? "Adding scenes to the last video…" : "Starting the run…");
 
-          var body = { prompt: prompt, duration: duration, fps: fps, resolution: resolution, mode: mode };
+          var body = { prompt: prompt, duration: duration, fps: fps, resolution: resolution, mode: mode, style: styleMode };
           if (proCode()) body.proCode = proCode();
 
           var headers = {
@@ -1877,9 +1923,11 @@
           fps = 30;
           if (resolution === "1440p") resolution = "1080p";
         }
+        styleMode = STYLES.indexOf(readLocal(STYLE_KEY, "auto")) === -1 ? "auto" : readLocal(STYLE_KEY, "auto");
         markSeg(segDuration, duration);
         markSeg(segFps, fps);
         markSeg(segResolution, resolution);
+        markSeg(segStyle, styleMode);
         renderPlan();
         renderActions();
         tickCountdown();

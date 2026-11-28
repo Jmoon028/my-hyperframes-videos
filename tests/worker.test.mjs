@@ -169,6 +169,7 @@ test("dispatch: rejects bad input at the boundary with a structured error", asyn
     { send: { prompt: "ok", fps: 45 }, code: "invalid_fps" },
     { send: { prompt: "ok", resolution: "800x600" }, code: "invalid_resolution" },
     { send: { prompt: "ok", mode: "delete" }, code: "invalid_mode" },
+    { send: { prompt: "ok", style: "vr" }, code: "invalid_style" },
     { send: { prompt: "ok", nope: true }, code: "unknown_field" },
   ];
   for (const c of cases) {
@@ -202,6 +203,7 @@ test("dispatch: a free run reaches GitHub with the chosen options", async () => 
     fps: "30",
     resolution: "1080p",
     mode: "generate",
+    style: "auto",
   });
 });
 
@@ -412,4 +414,99 @@ test("upstream: an unreachable GitHub is a 502, not a crash", async () => {
   assert.equal(status.status, 502);
   const releases = await get("/releases", { env });
   assert.equal(releases.status, 502);
+});
+
+test("dispatch: the visual mode is validated and passed to the workflow", async () => {
+  const { env } = makeEnv();
+  const res = await post({ prompt: "Walking robots", style: "3d-roblox" }, { env });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.style, "3d-roblox");
+  const sent = JSON.parse(calls.find((call) => call.path.endsWith("/dispatches")).body);
+  assert.equal(sent.inputs.style, "3d-roblox");
+});
+
+test("generate-image: validates the body before the model runs", async () => {
+  let runs = 0;
+  const { env } = makeEnv({
+    AI: {
+      async run() {
+        runs += 1;
+        return { image: "AAA" };
+      },
+    },
+  });
+  const cases = [
+    { send: "{not json", code: "invalid_json" },
+    { send: { prompt: "   " }, code: "invalid_prompt" },
+    { send: { prompt: "x".repeat(2001) }, code: "invalid_prompt" },
+    { send: { prompt: "ok", steps: 9 }, code: "invalid_steps" },
+    { send: { prompt: "ok", seed: 4 }, code: "unknown_field" },
+  ];
+  for (const c of cases) {
+    const res = await postPath("/generate-image", c.send, { env });
+    assert.equal(res.status, 400, `expected 400 for ${JSON.stringify(c.send)}`);
+    assert.equal((await res.json()).error.code, c.code);
+  }
+  assert.equal(runs, 0, "the model must not run for an invalid body");
+});
+
+test("generate-image: returns a PNG data URI from flux-1-schnell", async () => {
+  const seen = [];
+  const { env } = makeEnv({
+    AI: {
+      async run(model, input) {
+        seen.push({ model, input });
+        return { image: "iVBORw0KGgo=" };
+      },
+    },
+  });
+  const res = await postPath("/generate-image", { prompt: "Pixar robot on a hill", steps: 4 }, { env });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.model, "@cf/black-forest-labs/flux-1-schnell");
+  assert.equal(body.mediaType, "image/png");
+  assert.equal(body.image, "data:image/png;base64,iVBORw0KGgo=");
+  assert.deepEqual(seen, [
+    { model: "@cf/black-forest-labs/flux-1-schnell", input: { prompt: "Pixar robot on a hill", steps: 4 } },
+  ]);
+});
+
+test("generate-image: 503 without the binding, slot released on failure, 429 past the budget", async () => {
+  const { env } = makeEnv();
+  const unbound = await postPath("/generate-image", { prompt: "ok" }, { env });
+  assert.equal(unbound.status, 503);
+  assert.equal((await unbound.json()).error.code, "ai_unavailable");
+
+  let failing = true;
+  const withAi = makeEnv({
+    AI: {
+      async run() {
+        if (failing) throw new Error("model down");
+        return { image: "AAA" };
+      },
+    },
+  });
+  const failed = await postPath("/generate-image", { prompt: "ok" }, { env: withAi.env });
+  assert.equal(failed.status, 502);
+  assert.equal((await failed.json()).error.code, "image_failed");
+  failing = false;
+  const ok = await postPath("/generate-image", { prompt: "ok" }, { env: withAi.env });
+  assert.equal(ok.status, 200, "a failed call must not spend an image slot");
+
+  const limited = makeEnv({
+    AI: {
+      async run() {
+        return { image: "AAA" };
+      },
+    },
+  });
+  let last;
+  for (let i = 0; i < 31; i += 1) {
+    last = await postPath("/generate-image", { prompt: "ok" }, { env: limited.env, ip: "198.51.100.9" });
+  }
+  assert.equal(last.status, 429);
+  const body = await last.json();
+  assert.equal(body.error, "quota_exceeded");
+  assert.equal(typeof body.resetAt, "string");
 });

@@ -95,13 +95,17 @@ test("studio: one prompt box starts a run through the Worker", () => {
   assert.match(app, /placeholder="Describe the video you want to make\.\.\."/);
   assert.match(app, /✨ Generate Video/);
   assert.match(app, /fetch\(api\("\/dispatch"\)/);
-  assert.match(app, /duration: duration, fps: fps, resolution: resolution, mode: mode/);
+  assert.match(app, /duration: duration, fps: fps, resolution: resolution, mode: mode, style: styleMode/);
+  assert.match(app, /id="seg-style"/);
+  for (const value of ["auto", "2d-motion", "3d-roblox", "3d-pixar"]) {
+    assert.match(app, new RegExp(`data-value="${value}"`), `the ${value} visual mode pill is missing`);
+  }
   assert.ok(!app.includes('name="niche"'), "niche picker should be gone");
   assert.ok(!app.includes("npx hyperframes render"), "CLI command block should be gone");
 });
 
 test("studio: no GitHub token or API key reaches the browser", () => {
-  assert.match(app, /var WORKER_URL = ""/);
+  assert.match(app, /var WORKER_URL = "https:\/\/hyperframes-studio\.jmoon028\.workers\.dev"/);
   for (const needle of ["PAT_KEY", "Personal access token", "ghp_", "github_pat_", "Authorization"]) {
     assert.ok(!app.includes(needle), `app.html still carries the token flow: ${needle}`);
   }
