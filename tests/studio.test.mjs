@@ -218,6 +218,19 @@ test("studio: My History keeps each finished job in localStorage", () => {
   assert.ok(app.includes('"out/last_frame-" + jobId + ".png"'), "the job's last frame path is not built");
 });
 
+test("studio: download links only point at a published file", () => {
+  // No placeholder targets and no repo-path downloads: a missing file 404s on
+  // Pages and GitHub's 404 page leads to docs.github.com.
+  assert.ok(!app.includes("about:blank"), "story cards must not point at about:blank");
+  assert.match(app, /function downloadableUrl\(url\)/);
+  assert.match(app, /if \(downloadableUrl\(opts\.downloadUrl\)\)/);
+  assert.ok(app.includes("/^https?:\\/\\//.test(url)"), "downloads must require an absolute http(s) URL");
+  // History records keep the release asset separate from the may-not-exist repo path.
+  assert.match(app, /videoUrl: mp4 \|\| paths\.video,/);
+  assert.match(app, /downloadUrl: mp4,/);
+  assert.match(app, /Download appears once this render's release is published\./);
+});
+
 test("studio: the feed has My History and Community Stories tabs with playable cards", () => {
   assert.match(app, /role="tablist"/);
   assert.match(app, /id="tab-history"/);

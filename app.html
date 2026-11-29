@@ -855,6 +855,11 @@
         font-size: var(--step--1);
         padding: 0.35rem 0.65rem;
       }
+      .story-note {
+        margin: 0;
+        font-size: var(--step--1);
+        color: var(--muted);
+      }
 
       .qr-grid {
         display: grid;
@@ -1729,23 +1734,29 @@
           return when.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
         }
 
+        function downloadableUrl(url) {
+          return typeof url === "string" && /^https?:\/\//.test(url);
+        }
+
         function storyCard(opts) {
           var li = document.createElement("li");
           li.className = "story";
           li.setAttribute("data-job-id", opts.jobId);
 
-          var player = document.createElement("video");
-          player.src = opts.videoUrl;
-          player.controls = true;
-          player.preload = "metadata";
-          player.playsInline = true;
-          player.setAttribute("aria-label", opts.title);
-          player.style.setProperty("--story-aspect", aspectCss(opts.aspectRatio));
-          player.addEventListener("error", function () {
-            player.removeAttribute("controls");
-            player.style.display = "none";
-          });
-          li.appendChild(player);
+          if (opts.videoUrl) {
+            var player = document.createElement("video");
+            player.src = opts.videoUrl;
+            player.controls = true;
+            player.preload = "metadata";
+            player.playsInline = true;
+            player.setAttribute("aria-label", opts.title);
+            player.style.setProperty("--story-aspect", aspectCss(opts.aspectRatio));
+            player.addEventListener("error", function () {
+              player.removeAttribute("controls");
+              player.style.display = "none";
+            });
+            li.appendChild(player);
+          }
 
           var title = document.createElement("h3");
           title.className = "story-title";
@@ -1770,23 +1781,31 @@
           var actions = document.createElement("div");
           actions.className = "story-actions";
 
-          var replay = document.createElement("button");
-          replay.type = "button";
-          replay.className = "btn btn--ghost";
-          replay.textContent = "▶ Replay";
-          replay.addEventListener("click", function () {
-            applyAspect(opts.aspectRatio);
-            playVideo(opts.videoUrl, opts.jobId);
-            closeDialog(releasesDialog);
-          });
-          actions.appendChild(replay);
+          if (opts.videoUrl) {
+            var replay = document.createElement("button");
+            replay.type = "button";
+            replay.className = "btn btn--ghost";
+            replay.textContent = "▶ Replay";
+            replay.addEventListener("click", function () {
+              applyAspect(opts.aspectRatio);
+              playVideo(opts.videoUrl, opts.jobId);
+              closeDialog(releasesDialog);
+            });
+            actions.appendChild(replay);
+          }
 
-          var download = document.createElement("a");
-          download.className = "btn btn--ghost";
-          download.textContent = "⬇ Download";
-          download.href = opts.videoUrl;
-          download.download = "anim8reel-" + opts.jobId + ".mp4";
-          actions.appendChild(download);
+          // Only a published file is downloadable. A repo path or a placeholder URL would 404
+          // (GitHub's 404 page links to docs.github.com), so say so instead.
+          if (downloadableUrl(opts.downloadUrl)) {
+            var download = document.createElement("a");
+            download.className = "btn btn--ghost";
+            download.textContent = "⬇ Download";
+            download.href = opts.downloadUrl;
+            download.target = "_blank";
+            download.rel = "noopener noreferrer";
+            download.download = "anim8reel-" + opts.jobId + ".mp4";
+            actions.appendChild(download);
+          }
 
           if (opts.onExtend) {
             var extend = document.createElement("button");
@@ -1801,6 +1820,14 @@
           }
 
           li.appendChild(actions);
+
+          if (!downloadableUrl(opts.downloadUrl)) {
+            var note = document.createElement("p");
+            note.className = "story-note";
+            note.textContent = "Download appears once this render's release is published.";
+            li.appendChild(note);
+          }
+
           return li;
         }
 
@@ -1824,6 +1851,7 @@
                 duration: item.duration,
                 when: formatWhen(item.timestamp),
                 videoUrl: item.videoUrl,
+                downloadUrl: item.downloadUrl || item.videoUrl,
                 onExtend: function () {
                   extendSource = item.jobId;
                   promptBox.value = item.prompt || promptBox.value;
@@ -2469,6 +2497,7 @@
                 aspectRatio: job.aspectRatio,
                 duration: job.duration,
                 videoUrl: mp4 || paths.video,
+                downloadUrl: mp4,
                 lastFrameUrl: frame,
                 timestamp: new Date().toISOString(),
               });
@@ -2620,16 +2649,16 @@
             prompt: body.split("\n")[0] ? body.split("\n")[0].slice(0, 140) : "",
             aspectRatio: releaseAspect(rel),
             when: published ? formatWhen(published) : "",
-            // Without an mp4 asset the card still links out instead of playing.
-            videoUrl: videoUrl || "about:blank",
+            videoUrl: videoUrl,
+            downloadUrl: videoUrl,
           });
 
           if (!videoUrl) {
-            var player = card.querySelector("video");
-            if (player) player.remove();
             var link = document.createElement("a");
             link.className = "btn btn--ghost";
             link.href = rel.htmlUrl || rel.html_url || "";
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
             link.textContent = "Open on GitHub";
             var actions = card.querySelector(".story-actions");
             if (actions) actions.appendChild(link);
