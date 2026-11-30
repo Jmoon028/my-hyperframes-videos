@@ -1,7 +1,7 @@
 # my-hyperframes-videos
 
-[📲 Open & Install Mobile App](https://github.io)
-[💙 Support via GCash / Maya QR](https://github.io)
+[📲 Open & Install Mobile App](https://jmoon028.github.io/my-hyperframes-videos/app.html)
+[💙 Support via GCash / Maya QR](https://jmoon028.github.io/my-hyperframes-videos/app.html)
 
 Vertical (1080×1920) promo videos built with HyperFrames, published as GitHub
 Releases. The studio page is `app.html`; the current cut is `out/video.mp4`.
@@ -79,7 +79,7 @@ other device.
 ```bash
 python scripts/doctor.py
 npx hyperframes lint
-npx hyperframes render index.html --end 30 -q delivery -o out/video.mp4
+npx hyperframes render . --end 30 -q delivery -o out/video.mp4
 ```
 
 Open `app.html` (or serve the folder) to play the render.

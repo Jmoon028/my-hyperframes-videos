@@ -23,7 +23,7 @@ These four are specific to this repo and outrank the general guidance below.
    never reuse another job's names:
 
 ```bash
-npx hyperframes render index.html --end 30 -q delivery -o out/anim8reel-<jobId>.mp4
+npx hyperframes render . --end 30 -q delivery -o out/anim8reel-<jobId>.mp4
 gh release create "job-<jobId>" out/anim8reel-<jobId>.mp4 \
   --repo Jmoon028/my-hyperframes-videos \
   --title "<Niche> · <aspect>-<duration>s" \
